@@ -70,9 +70,12 @@ Inside **Settings → Neural Memory**, you can configure:
 ## Development & Testing
 
 ```bash
-npm ci && npm run build
-npm test
+npm ci
+npm run build   # Type-checks with tsc --noEmit and bundles main.js at the repo root
+npm test        # Runs unit tests with Vitest
 ```
+
+The production build outputs `main.js` at the repository root alongside `manifest.json` and `styles.css`. Copy those three files into `<your-vault>/.obsidian/plugins/neural-memory/` to test locally.
 
 ## License
 
@@ -80,4 +83,4 @@ MIT License — see [LICENSE](LICENSE).
 
 ---
 
-*Built by [Felipe Souza](https://github.com/FelipeSouza132). If you like local-first workflows on Windows, also check out [Sopro](https://sopro.app) (1.5s local Whisper voice dictation for Windows) and [Sopro Bridge](https://github.com/FelipeSouza132/sopro-bridge-obsidian).*
+*Built by [Felipe Souza](https://github.com/FelipeSouza132). If you like local-first workflows on Windows, also check out [Sopro](https://sopro-app-ruddy.vercel.app) (1.5s local Whisper voice dictation for Windows) and [Sopro Bridge](https://github.com/FelipeSouza132/sopro-obsidian-bridge).*
