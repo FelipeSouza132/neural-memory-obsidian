@@ -28,7 +28,6 @@ export class Input {
 
   constructor(private el: HTMLElement) {
     this.rect = el.getBoundingClientRect();
-    el.style.touchAction = 'none';
     el.addEventListener('pointerdown', this.down);
     el.addEventListener('pointermove', this.move);
     el.addEventListener('pointerup', this.up);

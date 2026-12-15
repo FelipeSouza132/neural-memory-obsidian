@@ -3,7 +3,6 @@ import { Stage } from './iris/engine/core/Stage';
 import type { EngineSettings, NeuralSettings, SphereSettings } from './iris/engine/core/types';
 import { NeuralMemoryEngine, type LabelPoint } from './iris/engine/neural/NeuralMemoryEngine';
 import type { Note } from './iris/data/notes';
-import { cssVariables } from './iris/design/DesignSystem';
 import type NeuralMemoryPlugin from './main';
 import type { Snapshot } from './main';
 import { fold } from './index/text';
@@ -65,7 +64,6 @@ export class NeuralView extends ItemView {
     this.contentEl.empty();
     this.contentEl.addClass('nm-host');
     this.root = this.contentEl.createDiv({ cls: 'nm-root' });
-    this.root.createEl('style', { text: cssVariables() }); // variáveis do Design System da Íris, escopo da view
     this.canvas = this.root.createEl('canvas', { cls: 'nm-canvas' });
     this.labelLayer = this.root.createDiv({ cls: 'nm-labels' });
     for (let i = 0; i < MAX_LABELS; i++) this.labels.push(this.labelLayer.createDiv({ cls: 'nm-label' }));

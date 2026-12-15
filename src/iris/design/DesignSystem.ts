@@ -74,23 +74,3 @@ export function energyGLSL(): string {
   body += '  return c;\n}\n';
   return body;
 }
-
-export function cssVariables(): string {
-  const p = palette;
-  return `:root{
-  --void:${p.void};--ember:${p.ember};--rust:${p.rust};--orange:${p.orange};--amber:${p.amber};--gold:${p.gold};--pale-gold:${p.paleGold};
-  --text:${p.text};--text-muted:${p.textMuted};--text-dim:${p.textDim};--line:${p.line};--line-strong:${p.lineStrong};
-  --v-primary:${vaults.primary.color};--v-secondary:${vaults.secondary.color};--v-accent:${vaults.accent.color};
-  --font-sans:${typography.sans};--font-mono:${typography.mono};
-  --ease-out:${motion.easeOut};--ease-in-out:${motion.easeInOut};
-  --dur-fast:${motion.fast}ms;--dur-base:${motion.base}ms;--dur-slow:${motion.slow}ms;
-  color-scheme: dark;
-}`;
-}
-
-export function applyDesignSystem(): void {
-  const el = document.createElement('style');
-  el.id = 'nm-design-system';
-  el.textContent = cssVariables();
-  document.head.prepend(el);
-}
