@@ -1,6 +1,6 @@
 {
   "name": "neural-memory",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Explore your vault as a living 3D neural network with confirmed links, local TF-IDF inferred connections, and 39 real-time visual controls. Local, offline, and read-only.",
   "main": "main.js",
