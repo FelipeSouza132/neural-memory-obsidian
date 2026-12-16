@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="Neural Memory" width="100%">
+  <img src="docs/banner.png" alt="Neural Memory" width="100%">
 </p>
 
 <h1 align="center">Neural Memory</h1>
@@ -11,11 +11,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/FelipeSouza132/neural-memory-obsidian/releases/latest"><img alt="Version" src="https://img.shields.io/github/manifest-json/v/FelipeSouza132/neural-memory-obsidian?color=f5a623&label=version"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/FelipeSouza132/neural-memory-obsidian?color=f5a623"></a>
-  <img alt="Obsidian plugin" src="https://img.shields.io/badge/Obsidian-plugin-7c3aed?logo=obsidian&logoColor=white">
-  <img alt="Desktop only" src="https://img.shields.io/badge/desktop-only-555">
-  <img alt="Offline" src="https://img.shields.io/badge/network-offline-2e7d32">
+  <a href="https://github.com/FelipeSouza132/neural-memory-obsidian/releases/latest"><img alt="Version" src="https://img.shields.io/github/manifest-json/v/FelipeSouza132/neural-memory-obsidian?color=e7763a&label=version&labelColor=111113"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/FelipeSouza132/neural-memory-obsidian?color=e7763a&labelColor=111113"></a>
+  <img alt="Obsidian plugin" src="https://img.shields.io/badge/Obsidian-plugin-e7763a?logo=obsidian&logoColor=white&labelColor=111113">
+  <img alt="Desktop only" src="https://img.shields.io/badge/desktop-only-3a3a40?labelColor=111113">
+  <img alt="Offline" src="https://img.shields.io/badge/network-offline-3a3a40?labelColor=111113">
 </p>
 
 <p align="center">
@@ -35,6 +35,11 @@
 | **Cluster navigation** | Fly between clusters with the bottom chips or `[` / `]`, and return to the overview in one keypress. |
 | **Incremental indexing** | Only re-reads notes whose `mtime` or size changed since the last scan. |
 | **Zero-CPU idle** | When the tab is hidden or Obsidian is minimized, the render loop stops completely. |
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" alt="The Ajustes panel: presets and live sliders for space, links and pulses" width="900">
+  <br><sub>The <b>Ajustes</b> panel with a custom style. Demo vault with sample notes.</sub>
+</p>
 
 ## Installation
 
