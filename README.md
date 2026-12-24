@@ -19,6 +19,10 @@
 </p>
 
 <p align="center">
+  <sub>From the creator of <a href="https://getsopro.com.br/?utm_source=neural-memory"><b>Sopro</b></a>: 100% local voice dictation for Windows &amp; Obsidian (50 free dictations).</sub>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/overview.png" alt="Neural Memory 3D overview" width="900">
 </p>
 
@@ -94,6 +98,7 @@ In **Settings → Neural Memory**:
 - **Strictly read-only.** The plugin never creates, modifies, moves or deletes a note.
 - **Vault-isolated cache.** The incremental index lives in the plugin's own folder (`cache.json`), bound to a local vault fingerprint; caches copied from another vault are discarded.
 - **No note bodies in the cache.** Terms and property values are hashed locally for TF-IDF; only titles, paths and tags stay readable for display and search.
+- **Disclosure: one static mention of another product.** The end of the plugin's settings tab has a one-line text link to [Sopro](https://getsopro.com.br/?utm_source=neural-memory), a separate, closed-source Windows app by the same author (50 free dictations, then a one-time paid license). It opens in your browser only if you click it. Neural Memory is free, does not need Sopro, and never shows pop-ups or banners.
 
 ## Development
 

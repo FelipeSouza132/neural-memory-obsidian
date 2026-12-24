@@ -4,6 +4,8 @@ import { t, type LanguageChoice, type Msg } from './i18n';
 import { DEFAULT_RELATIONS, type RelationOptions } from './index/relations';
 import { IRIS, type VisualSettings } from './visual';
 
+const SOPRO_URL = 'https://getsopro.com.br/?utm_source=neural-memory';
+
 export type QualityChoice = 'auto' | 'ultra' | 'high' | 'medium' | 'low';
 
 export interface NeuralMemorySettings {
@@ -116,5 +118,14 @@ export class NeuralMemorySettingTab extends PluginSettingTab {
         });
         ta.inputEl.rows = 5;
       });
+
+    // menção estática a outro produto do autor: só aqui, e declarada no README (regra do diretório do Obsidian)
+    new Setting(containerEl).setName(t('Sobre')).setHeading();
+    new Setting(containerEl)
+      .setName(t('Do mesmo criador'))
+      .setDesc(createFragment((f) => {
+        f.createEl('a', { text: 'Sopro', href: SOPRO_URL, attr: { target: '_blank', rel: 'noopener' } });
+        f.appendText(`: ${t('ditado por voz 100% local para Windows e Obsidian. 50 ditados grátis, depois licença única.')}`);
+      }));
   }
 }

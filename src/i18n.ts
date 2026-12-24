@@ -145,6 +145,10 @@ const EN = {
   'Clique num neurônio abre a nota ao lado. Desligado: só pelo cartão ou com duplo clique.': 'Clicking a neuron opens the note beside the network. Off: only from the card or with a double click.',
   'Pastas excluídas': 'Excluded folders',
   'Uma por linha. Os "arquivos excluídos" do Obsidian também ficam de fora.': 'One per line. The "excluded files" of Obsidian are left out too.',
+  Sobre: 'About',
+  'Do mesmo criador': 'From the same creator',
+  'ditado por voz 100% local para Windows e Obsidian. 50 ditados grátis, depois licença única.':
+    '100% local voice dictation for Windows and Obsidian. 50 free dictations, then a one-time license.',
 } as const;
 
 /** Texto da interface, em português. */
