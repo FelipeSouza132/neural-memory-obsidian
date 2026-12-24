@@ -3,6 +3,7 @@ import { vaults, vaultOrder, rgb, type VaultId } from '../../design/DesignSystem
 import type { Note } from '../../data/notes';
 import type { Input } from '../core/Input';
 import { OrbitRig } from '../core/OrbitRig';
+import { Backdrop } from './backdrop';
 import { LAYER_BLOOM, LAYER_OCCLUDER, type FrameContext, type NeuralSettings, type QualityTier, type SceneEngine } from '../core/types';
 import { clamp, damp, easeInOutCubic, easeOutCubic } from '../math/ease';
 import { Rng } from '../math/rng';
@@ -150,6 +151,7 @@ export class NeuralMemoryEngine implements SceneEngine {
   private wanted: LoadRequest | null = null;
   private loading: Promise<void> | null = null;
   private disposed = false;
+  private backdrop: Backdrop;
   /** materiais sobrevivem às reconstruções: os shaders são compilados uma vez só */
   private mats = new Map<string, THREE.ShaderMaterial>();
   private hubs: number[] = [];
@@ -200,7 +202,8 @@ export class NeuralMemoryEngine implements SceneEngine {
       uMorph: { value: 0 },
       uRough: { value: 1 },
     };
-    this.scene.add(this.group);
+    this.backdrop = new Backdrop(this.uniforms.uTime);
+    this.scene.add(this.backdrop.group, this.group);
     this.camera.position.set(0, 2, 17);
     this.rig.goalDist = 17;
     this.rig.dist = 17;
@@ -674,6 +677,10 @@ export class NeuralMemoryEngine implements SceneEngine {
 
   // ───────────────────────── ciclo de vida ─────────────────────────
 
+  prepare(renderer: THREE.WebGLRenderer) {
+    this.backdrop.prepare(renderer);
+  }
+
   setQuality(q: QualityTier) {
     this.detail = q.neuralDetail;
   }
@@ -992,6 +999,7 @@ export class NeuralMemoryEngine implements SceneEngine {
       m.side = side;
       m.needsUpdate = true;
     }
+    this.backdrop.update(dt, s.background === 'nenhum' ? null : s.background, num(s.backgroundLevel, 1), ctx.pixelRatio);
     if (this.dustMat) this.dustMat.uniforms.uPx.value = (this.selected === null ? 1.2 : 0.65) * ctx.pixelRatio;
   }
 
@@ -1188,6 +1196,7 @@ export class NeuralMemoryEngine implements SceneEngine {
 
   dispose() {
     this.disposed = true;
+    this.backdrop.dispose();
     this.clearScene();
     for (const m of this.mats.values()) m.dispose();
     this.mats.clear();

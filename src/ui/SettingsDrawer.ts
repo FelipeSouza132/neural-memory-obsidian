@@ -2,7 +2,7 @@
 // objeto é o plugin); quem aplica a mudança no motor é o callback change(), sempre depois de cada alteração.
 import { setIcon } from 'obsidian';
 import type { NeuralMemorySettings, QualityChoice } from '../settings';
-import { FIELDS, IRIS, PRESETS, matchPreset, type FieldSpec, type VisualKey } from '../visual';
+import { BACKGROUNDS, BACKGROUND_LEVEL, FIELDS, IRIS, PRESETS, matchPreset, withPreset, type Background, type FieldSpec, type VisualKey } from '../visual';
 
 export type DrawerChange = 'visual' | 'performance' | 'relations';
 
@@ -95,6 +95,8 @@ export class SettingsDrawer {
   private readonly ranges: RangeCtrl[] = [];
   private readonly switches: { f: FieldSpec; el: HTMLButtonElement }[] = [];
   private readonly presetBtns: { id: string; el: HTMLButtonElement }[] = [];
+  private readonly bgBtns: { id: Background; el: HTMLButtonElement }[] = [];
+  private bgLevelRow!: HTMLElement;
   private readonly qualityBtns: { id: QualityChoice; el: HTMLButtonElement }[] = [];
 
   private opened = false;
@@ -123,6 +125,7 @@ export class SettingsDrawer {
     // corpo rolável
     const body = this.panel.createDiv({ cls: 'nm-drawer-body' });
     this.buildPresets(body);
+    this.buildBackground(body);
     for (const g of GROUPS) this.buildGroup(body, g);
     this.buildConnections(body);
     this.buildPerformance(body);
@@ -144,7 +147,10 @@ export class SettingsDrawer {
       }
     });
     this.on(this.closeBtn, 'click', () => this.close());
-    this.on(this.resetBtn, 'click', () => this.applyPreset('iris'));
+    this.on(this.resetBtn, 'click', () => {
+      Object.assign(this.opts.get().visual, { background: IRIS.background, backgroundLevel: IRIS.backgroundLevel });
+      this.applyPreset('iris');
+    });
 
     this.refresh();
   }
@@ -185,6 +191,7 @@ export class SettingsDrawer {
     }
     for (const s of this.switches) this.setSwitch(s.el, this.readBool(s.f.key));
     this.syncPresets();
+    this.syncBackground();
     this.syncPerf();
   }
 
@@ -212,6 +219,21 @@ export class SettingsDrawer {
     }
     // "Meu": estado sem nome, acende quando os valores não batem com nenhum estilo pronto
     this.mineEl = row.createEl('span', { cls: 'nm-choice nm-drawer-mine', text: 'Meu' });
+  }
+
+  private buildBackground(body: HTMLElement): void {
+    body.createDiv({ cls: 'nm-drawer-label', text: 'Fundo' });
+    const row = body.createDiv({ cls: 'nm-choices', attr: { role: 'group', 'aria-label': 'Fundo' } });
+    for (const b of BACKGROUNDS) {
+      const el = row.createEl('button', { cls: 'nm-choice', text: b.label, attr: { type: 'button', 'aria-pressed': 'false' } });
+      this.on(el, 'click', () => {
+        this.opts.get().visual.background = b.id;
+        this.syncBackground();
+        void this.run('visual');
+      });
+      this.bgBtns.push({ id: b.id, el });
+    }
+    this.bgLevelRow = this.buildRange(body, BACKGROUND_LEVEL);
   }
 
   private buildGroup(body: HTMLElement, group: Group): void {
@@ -299,7 +321,7 @@ export class SettingsDrawer {
     return sec.createDiv({ cls: 'nm-drawer-sec-body' });
   }
 
-  private buildRange(body: HTMLElement, f: FieldSpec): void {
+  private buildRange(body: HTMLElement, f: FieldSpec): HTMLElement {
     const min = f.min ?? 0;
     const max = f.max ?? 1;
     const id = `${this.uid}-${f.key}`;
@@ -332,6 +354,7 @@ export class SettingsDrawer {
       this.syncPresets();
       if (f.apply !== 'live') void this.run('visual');
     });
+    return row;
   }
 
   private buildSwitch(body: HTMLElement, f: FieldSpec): void {
@@ -377,6 +400,15 @@ export class SettingsDrawer {
     this.mineEl.toggleClass('is-on', cur === null);
   }
 
+  private syncBackground(): void {
+    const cur = this.opts.get().visual.background;
+    for (const b of this.bgBtns) {
+      b.el.toggleClass('is-on', b.id === cur);
+      b.el.setAttr('aria-pressed', String(b.id === cur));
+    }
+    this.bgLevelRow.toggleClass('is-hidden', cur === 'nenhum');
+  }
+
   private syncPerf(): void {
     const s = this.opts.get();
     const idx = fpsIndex(s.maxFps);
@@ -394,9 +426,8 @@ export class SettingsDrawer {
   }
 
   private applyPreset(id: string): void {
-    const p = PRESETS.find((x) => x.id === id);
-    if (!p) return;
-    Object.assign(this.opts.get().visual, structuredClone(p.values));
+    const v = this.opts.get().visual;
+    Object.assign(v, withPreset(v, id));
     this.cancelLive(); // o change abaixo já leva todos os valores
     this.refresh();
     void this.run('visual');

@@ -32,6 +32,7 @@
 | **Your links** | Solid lines: wikilinks, markdown links and frontmatter property links (e.g. `sources:`). |
 | **Suggestions** | Dashed lines with transparent reasons: rare shared tags, shared frontmatter properties, co-citations and local TF-IDF text similarity. Never written to your notes. |
 | **Live visual controls** | Tune space, links, pulses, neurons, camera and light from the in-view panel, or pick a preset: **Íris**, **Original** (v0.1 look), **Calmo**, **Vivo** and **Bateria**. Saved per vault in `data.json`. |
+| **Backgrounds** | **Tecido neural** (out-of-focus neural tissue, default), **Nebulosa** (ember clouds and stars) or **Sem fundo** (plain black), with an intensity slider. Painted once on the GPU, then only read each frame. |
 | **Cluster navigation** | Fly between clusters by name along the bottom edge or with `[` / `]`, and return to the overview in one keypress. |
 | **Incremental indexing** | Only re-reads notes whose `mtime` or size changed since the last scan. |
 | **No startup cost** | With the network closed the plugin reads nothing and keeps nothing in memory. When a network tab is restored, it waits until Obsidian is ready and idle. |

@@ -476,6 +476,7 @@ export class Stage {
     const r = this.renderer;
     r.info.autoReset = false;
     r.info.reset();
+    e.prepare?.(r);
     const cam = e.camera;
     const tier = this.quality.tier;
     const strength = e.bloomBoost;

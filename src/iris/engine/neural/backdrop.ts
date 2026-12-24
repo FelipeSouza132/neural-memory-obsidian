@@ -4,8 +4,16 @@ import { NOISE_GLSL } from '../shaders/chunks';
 /**
  * Fundo em volta da rede. O desenho procedural é caro, então roda uma vez só, para um cubo de 6 faces;
  * a cada quadro a tela lê duas camadas desse cubo, girando devagar em sentidos opostos.
+ * Nada aqui segura a janela: o shader compila em paralelo e as faces saem uma por quadro.
  */
-export type BackdropKind = 'tecido' | 'nebulosa' | 'correntes';
+export type BackdropKind = 'tecido' | 'nebulosa';
+
+/** Lado de cada face. O fundo é visto desfocado, então mais que isso não apareceria. */
+const SIZE = 512;
+/** Brilho de cada desenho com a intensidade em 100%: apagado o bastante para os neurônios ficarem na frente. */
+const GAIN: Record<BackdropKind, number> = { tecido: 0.58, nebulosa: 0.5 };
+/** Desfoque, em níveis de mip. */
+const BLUR: Record<BackdropKind, number> = { tecido: 0.6, nebulosa: 0.5 };
 
 const COMMON = /* glsl */ `
 precision highp float;
@@ -60,26 +68,11 @@ vec3 paint(vec3 d){
   c += vec3(1.0, 0.50, 0.12) * hot * hot * dark * 0.34;
   return c;
 }`,
-  // véus de luz que correm em volta da rede, como as linhas de um campo magnético
-  correntes: /* glsl */ `
-vec3 paint(vec3 d){
-  float y = dot(d, normalize(vec3(0.30, 1.0, 0.16))) + 0.30 * snoise(d * 0.85 + 3.0) + 0.07 * snoise(d * 1.9 - 7.0);
-  float along = snoise(d * 1.1 + 12.0);
-  float silk = 0.0, glow = 0.0;
-  for (int i = 0; i < 5; i++) {
-    float fi = float(i);
-    float s = 0.5 + 0.5 * sin(y * (11.0 + fi * 8.3) + along * (1.2 + 0.8 * fi) + fi * 2.1);
-    float on = smoothstep(-0.5, 0.5, snoise(d * (1.0 + 0.25 * fi) + fi * 9.7));
-    silk += pow(s, 34.0 + fi * 14.0) * on * (0.80 - fi * 0.09);
-    glow += pow(s, 5.0) * on * 0.2;
-  }
-  float band = exp(-pow(y / 0.62, 2.0));
-  vec3 c = vec3(0.24, 0.055, 0.008) * (0.12 + 0.20 * band);
-  c += vec3(0.62, 0.14, 0.018) * glow * (0.25 + band) * 0.21;
-  c += mix(vec3(0.85, 0.24, 0.03), vec3(1.0, 0.56, 0.16), clamp(silk, 0.0, 1.0)) * silk * (0.2 + band) * 0.30;
-  return c;
-}`,
 };
+
+const BOX_VERT = /* glsl */ `
+varying vec3 vDir;
+void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
 const SCREEN_VERT = /* glsl */ `
 varying vec3 vRay;
@@ -101,7 +94,7 @@ void main(){
 }`;
 
 const STAR_VERT = /* glsl */ `
-attribute vec4 aStar; uniform float uTime, uPx, uGain;
+attribute vec3 aStar; uniform float uTime, uPx, uGain;
 varying float vS;
 void main(){
   float a = uTime * -0.006, c = cos(a), s = sin(a);
@@ -115,63 +108,154 @@ const STAR_FRAG = /* glsl */ `
 varying float vS;
 void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vec3(1.0, 0.66, 0.32) * exp(-r * r * 2.6) * vS, 1.0); }`;
 
+/** Um desenho em andamento: primeiro compila, depois pinta uma face por quadro. */
+interface Painting {
+  kind: BackdropKind;
+  rt: THREE.WebGLCubeRenderTarget;
+  cam: THREE.CubeCamera;
+  scene: THREE.Scene;
+  box: THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial>;
+  face: number;
+  compiling: boolean;
+}
+
 export class Backdrop {
-  readonly mesh: THREE.Mesh;
-  readonly stars: THREE.Points;
-  private rt: THREE.WebGLCubeRenderTarget | null = null;
-  private mat: THREE.ShaderMaterial;
-  private kind: BackdropKind | null = null;
+  readonly group = new THREE.Group();
+  private sky: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private stars: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private wanted: BackdropKind | null = null;
+  private shown: { kind: BackdropKind; rt: THREE.WebGLCubeRenderTarget } | null = null;
+  private painting: Painting | null = null;
+  /** 0‥1: entra e sai aos poucos */
+  private fade = 0;
 
   constructor(time: THREE.IUniform) {
-    this.mat = new THREE.ShaderMaterial({ vertexShader: SCREEN_VERT, fragmentShader: SCREEN_FRAG, uniforms: { uSky: { value: null }, uTime: time, uGain: { value: 1 }, uBlur: { value: 0 } }, depthTest: false, depthWrite: false });
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -10;
-    this.mesh.visible = false;
-    const N = 2600, pos = new Float32Array(N * 3), seed = new Float32Array(N * 4);
+    this.sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      vertexShader: SCREEN_VERT,
+      fragmentShader: SCREEN_FRAG,
+      uniforms: { uSky: { value: null }, uTime: time, uGain: { value: 0 }, uBlur: { value: 0 } },
+      depthTest: false,
+      depthWrite: false,
+    }));
+    this.sky.renderOrder = -10;
+
+    const N = 2600;
+    const pos = new Float32Array(N * 3);
+    const seed = new Float32Array(N * 3);
     let r = 7;
-    const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+    const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < N; i++) {
-      const z = rnd() * 2 - 1, a = rnd() * 6.283, k = Math.sqrt(1 - z * z);
-      pos.set([k * Math.cos(a), z, k * Math.sin(a)], i * 3);
-      seed.set([rnd(), rnd(), rnd(), rnd()], i * 4);
+      const y = rnd() * 2 - 1;
+      const a = rnd() * Math.PI * 2;
+      const k = Math.sqrt(1 - y * y);
+      pos.set([k * Math.cos(a), y, k * Math.sin(a)], i * 3);
+      seed.set([rnd(), rnd(), rnd()], i * 3);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('aStar', new THREE.BufferAttribute(seed, 4));
-    this.stars = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: STAR_VERT, fragmentShader: STAR_FRAG, uniforms: { uTime: time, uPx: { value: 1 }, uGain: { value: 1 } }, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-    this.stars.frustumCulled = false;
+    g.setAttribute('aStar', new THREE.BufferAttribute(seed, 3));
+    this.stars = new THREE.Points(g, new THREE.ShaderMaterial({
+      vertexShader: STAR_VERT,
+      fragmentShader: STAR_FRAG,
+      uniforms: { uTime: time, uPx: { value: 1 }, uGain: { value: 0 } },
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+    }));
     this.stars.renderOrder = -9;
-    this.stars.visible = false;
+    for (const o of [this.sky, this.stars]) {
+      o.frustumCulled = false;
+      o.visible = false;
+      this.group.add(o);
+    }
   }
 
-  set(renderer: THREE.WebGLRenderer, kind: BackdropKind | null, size = 1024) {
-    if (kind === this.kind) return;
-    this.kind = kind;
-    this.mesh.visible = !!kind;
-    this.stars.visible = kind === 'nebulosa';
-    (this.stars.material as THREE.ShaderMaterial).uniforms.uPx.value = renderer.getPixelRatio();
-    this.rt?.dispose();
-    this.rt = null;
-    if (!kind) return;
-    const rt = (this.rt = new THREE.WebGLCubeRenderTarget(size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }));
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `${COMMON}${PAINT[kind]}
-void main(){ gl_FragColor = vec4(sqrt(clamp(paint(normalize(vDir)), 0.0, 1.0)), 1.0); }`,
-      side: THREE.BackSide, depthTest: false, depthWrite: false,
-    });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat);
-    const scene = new THREE.Scene().add(box);
-    new THREE.CubeCamera(0.1, 10, rt).update(renderer, scene);
-    box.geometry.dispose();
-    mat.dispose();
-    this.mat.uniforms.uSky.value = rt.texture;
+  /** A cada quadro: qual fundo se quer e com que força. */
+  update(dt: number, kind: BackdropKind | null, level: number, pixelRatio: number) {
+    this.wanted = kind;
+    // o fundo atual só começa a sair quando o próximo já está pintado, para a tela não apagar no meio
+    const next = this.painting && this.painting.face === 6;
+    const goal = this.shown && (this.shown.kind === kind || (kind && !next)) ? 1 : 0;
+    this.fade += (goal - this.fade) * (1 - Math.exp(-dt * (goal ? 2.5 : 9)));
+    if (!goal && this.fade < 0.02) {
+      this.fade = 0;
+      this.shown?.rt.dispose();
+      this.shown = null;
+      this.sky.material.uniforms.uSky.value = null;
+      if (next && this.painting!.kind === kind) {
+        const p = this.painting!;
+        this.painting = null;
+        this.release(p, true);
+        this.shown = { kind: p.kind, rt: p.rt };
+        this.sky.material.uniforms.uSky.value = p.rt.texture;
+        this.sky.material.uniforms.uBlur.value = BLUR[p.kind];
+      }
+    }
+    const gain = this.shown ? GAIN[this.shown.kind] * level * this.fade : 0;
+    this.sky.visible = gain > 0;
+    this.stars.visible = gain > 0 && this.shown!.kind === 'nebulosa';
+    this.sky.material.uniforms.uGain.value = gain;
+    this.stars.material.uniforms.uGain.value = gain;
+    this.stars.material.uniforms.uPx.value = pixelRatio;
+  }
+
+  /** Antes de cada quadro desenhado: adianta o desenho do fundo pedido, se faltar. */
+  prepare(renderer: THREE.WebGLRenderer) {
+    const kind = this.wanted;
+    if (this.painting && this.painting.kind !== kind) {
+      this.release(this.painting, false);
+      this.painting = null;
+    }
+    if (!kind || this.shown?.kind === kind) return;
+    const p = (this.painting ??= this.begin(kind));
+    if (p.face === 6) return;
+    const back = renderer.getRenderTarget();
+    renderer.setRenderTarget(p.rt, p.face);
+    const cam = p.cam.children[p.face] as THREE.PerspectiveCamera;
+    if (!p.compiling) {
+      p.compiling = true;
+      p.cam.coordinateSystem = renderer.coordinateSystem;
+      p.cam.updateCoordinateSystem();
+      p.cam.updateMatrixWorld(true);
+      renderer.compile(p.scene, cam);
+    } else {
+      // enquanto o driver compila, desenhar esperaria por ele: tenta de novo no próximo quadro
+      const { currentProgram } = renderer.properties.get(p.box.material) as { currentProgram?: { isReady(): boolean } };
+      if (!currentProgram || currentProgram.isReady()) {
+        p.rt.texture.generateMipmaps = p.face === 5;
+        renderer.render(p.scene, cam);
+        p.face++;
+      }
+    }
+    renderer.setRenderTarget(back);
   }
 
   dispose() {
-    this.rt?.dispose();
-    this.mat.dispose();
-    this.mesh.geometry.dispose();
+    if (this.painting) this.release(this.painting, false);
+    this.painting = null;
+    this.shown?.rt.dispose();
+    this.shown = null;
+    for (const o of [this.sky, this.stars]) {
+      o.geometry.dispose();
+      o.material.dispose();
+    }
+  }
+
+  private begin(kind: BackdropKind): Painting {
+    const rt = new THREE.WebGLCubeRenderTarget(SIZE, { minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({
+      vertexShader: BOX_VERT,
+      fragmentShader: `${COMMON}${PAINT[kind]}\nvoid main(){ gl_FragColor = vec4(sqrt(clamp(paint(normalize(vDir)), 0.0, 1.0)), 1.0); }`,
+      side: THREE.BackSide,
+      depthTest: false,
+      depthWrite: false,
+    }));
+    return { kind, rt, box, scene: new THREE.Scene().add(box), cam: new THREE.CubeCamera(0.1, 10, rt), face: 0, compiling: false };
+  }
+
+  private release(p: Painting, keepTexture: boolean) {
+    p.box.geometry.dispose();
+    p.box.material.dispose();
+    if (!keepTexture) p.rt.dispose();
   }
 }

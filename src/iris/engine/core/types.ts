@@ -49,6 +49,9 @@ export interface NeuralSettings {
   vignette: number;
   /** NM: pulso em forma de cometa (0 = esfera do Íris, 1 = cometa). Opcional: ausente vale 1. */
   comet?: number;
+  background: 'tecido' | 'nebulosa' | 'nenhum';
+  /** intensidade do fundo; 1 = a aprovada no desenho */
+  backgroundLevel: number;
 }
 
 export type QualityMode = 'auto' | 'ultra' | 'high' | 'medium' | 'low';
@@ -105,6 +108,8 @@ export interface SceneEngine {
   /** Multiplicador de bloom que o estado atual do motor pede (1 = neutro). */
   readonly bloomBoost: number;
   update(dt: number, t: number, ctx: FrameContext): void;
+  /** Chamado antes de cada quadro desenhado, para quem precisa do renderer (texturas geradas na GPU). */
+  prepare?(renderer: THREE.WebGLRenderer): void;
   resize(width: number, height: number): void;
   setQuality(q: QualityTier): void;
   activate(input: import('./Input').Input): void;

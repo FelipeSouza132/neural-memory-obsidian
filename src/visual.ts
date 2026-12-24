@@ -4,7 +4,19 @@
 /** live = vale no próximo quadro; tissue = refaz filamentos/dendritos; layout = refaz posições e tecido. */
 export type Apply = 'live' | 'tissue' | 'layout';
 
+/** Fundo atrás da rede. Não faz parte do estilo: trocar de estilo mantém o fundo escolhido. */
+export type Background = 'tecido' | 'nebulosa' | 'nenhum';
+
+export const BACKGROUNDS: { id: Background; label: string }[] = [
+  { id: 'tecido', label: 'Tecido neural' },
+  { id: 'nebulosa', label: 'Nebulosa' },
+  { id: 'nenhum', label: 'Sem fundo' },
+];
+
 export interface VisualSettings {
+  // fundo
+  background: Background;
+  backgroundLevel: number;
   // espaço
   repulsion: number;
   minGap: number;
@@ -58,7 +70,7 @@ export type VisualKey = keyof VisualSettings;
 export interface FieldSpec {
   key: VisualKey;
   label: string;
-  group: 'Espaço' | 'Ligações' | 'Pulsos' | 'Neurônios' | 'Câmera e luz';
+  group: 'Espaço' | 'Ligações' | 'Pulsos' | 'Neurônios' | 'Câmera e luz' | 'Fundo';
   apply: Apply;
   /** ausente = interruptor (boolean) */
   min?: number;
@@ -68,6 +80,9 @@ export interface FieldSpec {
   unit?: 'x' | '%' | 'int' | 'deg';
   hint?: string;
 }
+
+/** Fica fora de FIELDS porque não conta para saber qual estilo está aceso. */
+export const BACKGROUND_LEVEL: FieldSpec = { key: 'backgroundLevel', label: 'Intensidade', group: 'Fundo', apply: 'live', min: 0.2, max: 2, step: 0.05, unit: '%' };
 
 export const FIELDS: FieldSpec[] = [
   { key: 'repulsion', label: 'Distância entre neurônios', group: 'Espaço', apply: 'layout', min: 0.3, max: 3, step: 0.05, unit: 'x' },
@@ -119,6 +134,7 @@ export const FIELDS: FieldSpec[] = [
 
 /** Íris: o visual novo, afinado para cofres densos. Padrão. */
 export const IRIS: VisualSettings = {
+  background: 'tecido', backgroundLevel: 1,
   repulsion: 1, minGap: 1, separation: 1.3, clustering: 1, spread: 1,
   thickness: 1, filamentGlow: 1, curvature: 0.5, bundling: 0.35, twigs: 1, densityComp: 1, inferredDim: 0.5, inferredDash: true,
   pulseSpeed: 1, frequency: 1, tail: 1, propagation: 1, pulseGlow: 1, pulseSize: 1, comet: 1, maxFanout: 4, ambient: true,
@@ -133,6 +149,7 @@ export const IRIS: VisualSettings = {
  */
 export const ORIGINAL: VisualSettings = {
   ...IRIS,
+  background: 'nenhum',
   minGap: 0, separation: 1, curvature: 0.5, bundling: 0, densityComp: 0, inferredDash: false, comet: 0, maxFanout: 12,
   dendriteLength: 1, organic: false, morphology: 0, depthFocus: 0, bloomRadius: 0.75, bloomThreshold: 0, whiteLock: 0.5,
 };
@@ -148,7 +165,7 @@ export const PRESETS: { id: string; label: string; values: VisualSettings }[] = 
 export function mergeVisual(saved: Partial<VisualSettings> | undefined): VisualSettings {
   const out: VisualSettings = { ...IRIS };
   if (!saved) return out;
-  for (const f of FIELDS) {
+  for (const f of [...FIELDS, BACKGROUND_LEVEL]) {
     const v = saved[f.key];
     if (f.min === undefined) {
       if (typeof v === 'boolean') (out as unknown as Record<string, unknown>)[f.key] = v;
@@ -158,6 +175,9 @@ export function mergeVisual(saved: Partial<VisualSettings> | undefined): VisualS
   }
   // quem escolheu "Original" antes de existirem os corpos orgânicos continua com o desenho original
   if (saved.organic === undefined && matchPreset({ ...out, organic: false }) === 'original') out.organic = false;
+  // idem para o fundo: o "Original" salvo antes dele continua preto
+  if (BACKGROUNDS.some((b) => b.id === saved.background)) out.background = saved.background!;
+  else if (matchPreset(out) === 'original') out.background = 'nenhum';
   return out;
 }
 
@@ -165,6 +185,14 @@ export function mergeVisual(saved: Partial<VisualSettings> | undefined): VisualS
 export function matchPreset(v: VisualSettings): string | null {
   for (const p of PRESETS) if (FIELDS.every((f) => p.values[f.key] === v[f.key])) return p.id;
   return null;
+}
+
+/** Aplica um estilo pronto. O fundo escolhido fica, menos na ida e na volta do "Original", que é preto. */
+export function withPreset(cur: VisualSettings, id: string): VisualSettings {
+  const p = PRESETS.find((x) => x.id === id);
+  if (!p) return cur;
+  const swap = id === 'original' || (cur.background === 'nenhum' && matchPreset(cur) === 'original');
+  return { ...p.values, background: swap ? p.values.background : cur.background, backgroundLevel: cur.backgroundLevel };
 }
 
 /** O maior nível de reconstrução que uma mudança de valores pede. */

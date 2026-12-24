@@ -5,7 +5,7 @@ import { DEFAULT_RELATIONS, computeRelations } from '../src/index/relations';
 import type { Note } from '../src/iris/data/notes';
 import { buildNetwork, type BuildSettings } from '../src/iris/engine/neural/build';
 import { SAMPLES, STAT_W } from '../src/iris/engine/neural/tissue';
-import { IRIS, ORIGINAL, matchPreset, mergeVisual } from '../src/visual';
+import { IRIS, ORIGINAL, matchPreset, withPreset, mergeVisual } from '../src/visual';
 
 const settings = (over: Partial<BuildSettings> = {}): BuildSettings => ({ ...IRIS, ...over });
 const note = (i: number, links: number[] = [], inferred: number[] = []): Note => ({
@@ -87,5 +87,21 @@ describe('aparência salva em versões anteriores', () => {
   it('quem usava o padrão recebe os corpos orgânicos', () => {
     const { organic: _, ...old } = IRIS;
     expect(matchPreset(mergeVisual(old))).toBe('iris');
+  });
+  it('fundo: "Original" salvo antes dele segue preto, o resto recebe o tecido', () => {
+    const { background: _o, ...original } = ORIGINAL;
+    const { background: _i, ...iris } = IRIS;
+    expect(mergeVisual(original).background).toBe('nenhum');
+    expect(mergeVisual(iris).background).toBe('tecido');
+    expect(mergeVisual({ ...IRIS, background: 'xyz' as never, backgroundLevel: 99 })).toMatchObject({ background: 'tecido', backgroundLevel: 2 });
+  });
+  it('fundo: não muda o estilo aceso e sobrevive à troca de estilo', () => {
+    const neb = { ...IRIS, background: 'nebulosa' as const, backgroundLevel: 0.6 };
+    expect(matchPreset(neb)).toBe('iris');
+    expect(withPreset(neb, 'calmo')).toMatchObject({ background: 'nebulosa', backgroundLevel: 0.6, pulseSpeed: 0.6 });
+    const orig = withPreset(neb, 'original');
+    expect(orig.background).toBe('nenhum');
+    expect(withPreset(orig, 'iris').background).toBe('tecido');
+    expect(withPreset({ ...IRIS, background: 'nenhum' }, 'vivo').background).toBe('nenhum');
   });
 });
