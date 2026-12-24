@@ -25,6 +25,7 @@ export interface Inferred {
   id: string;
   /** força combinada 0‥1 */
   w: number;
+  /** label: nomes das tags ou propriedades; em 'semantic', a porcentagem; em 'context', vazio */
   reasons: { kind: ReasonKind; label: string }[];
 }
 
@@ -197,8 +198,8 @@ export function computeRelations(records: NoteRecord[], opt: RelationOptions = D
     const reasons: Inferred['reasons'] = [];
     if (v.tagNames.length) reasons.push({ kind: 'tag', label: v.tagNames.map((t) => `#${t}`).join(' ') });
     if (v.propNames.length) reasons.push({ kind: 'prop', label: v.propNames.join(', ') });
-    if (v.ctx > 0.3) reasons.push({ kind: 'context', label: 'citadas juntas' });
-    if (v.sem > 0.2) reasons.push({ kind: 'semantic', label: `texto ${Math.round(v.sem * 100)}% semelhante` });
+    if (v.ctx > 0.3) reasons.push({ kind: 'context', label: '' });
+    if (v.sem > 0.2) reasons.push({ kind: 'semantic', label: String(Math.round(v.sem * 100)) });
     const rw = Math.round(w * 100) / 100;
     (inferred.get(records[a].path) ?? inferred.set(records[a].path, []).get(records[a].path)!).push({ id: records[b].path, w: rw, reasons });
     (inferred.get(records[b].path) ?? inferred.set(records[b].path, []).get(records[b].path)!).push({ id: records[a].path, w: rw, reasons });

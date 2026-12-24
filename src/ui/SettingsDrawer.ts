@@ -1,6 +1,7 @@
 // Gaveta "Ajustes da rede": painel à direita dentro da própria view. Lê e escreve settings.visual no lugar (o dono do
 // objeto é o plugin); quem aplica a mudança no motor é o callback change(), sempre depois de cada alteração.
 import { setIcon } from 'obsidian';
+import { num, t, type Msg } from '../i18n';
 import type { NeuralMemorySettings, QualityChoice } from '../settings';
 import { BACKGROUNDS, BACKGROUND_LEVEL, FIELDS, IRIS, PRESETS, matchPreset, withPreset, type Background, type FieldSpec, type VisualKey } from '../visual';
 
@@ -16,7 +17,7 @@ type Group = FieldSpec['group'];
 
 const GROUPS: Group[] = ['Espaço', 'Ligações', 'Pulsos', 'Neurônios', 'Câmera e luz'];
 const FPS_STEPS = [15, 24, 30, 45, 60];
-const QUALITY: { id: QualityChoice; label: string }[] = [
+const QUALITY: { id: QualityChoice; label: Msg }[] = [
   { id: 'auto', label: 'Automática' },
   { id: 'ultra', label: 'Ultra' },
   { id: 'high', label: 'Alta' },
@@ -25,14 +26,8 @@ const QUALITY: { id: QualityChoice; label: string }[] = [
 ];
 /** Diâmetro do knob em px: o mesmo número aparece no CSS (.nm-drawer-range) e na conta do tick e do preenchimento. */
 const KNOB = 14;
-const SAVED = 'Salvo neste cofre';
 
 let seq = 0;
-
-/** Número em pt-BR, até duas casas, sem zeros à direita: 1,4 · 0,25 · 1. */
-function trimNum(v: number): string {
-  return String(Math.round(v * 100) / 100).replace('.', ',');
-}
 
 /** Alinha o valor ao passo do campo (o navegador já faz isso, mas o campo pode vir de um JSON antigo). */
 function snap(n: number, step: number | undefined): number {
@@ -46,11 +41,11 @@ function formatValue(f: FieldSpec, v: number): string {
     case '%':
       return `${Math.round(v * 100)}%`;
     case 'int':
-      return f.key === 'maxFanout' && v === f.max ? 'sem limite' : String(Math.round(v));
+      return f.key === 'maxFanout' && v === f.max ? t('sem limite') : String(Math.round(v));
     case 'deg':
       return `${Math.round(v)}°`;
     default:
-      return `${trimNum(v)}×`;
+      return `${num(v, 2)}×`;
   }
 }
 
@@ -118,8 +113,8 @@ export class SettingsDrawer {
 
     // cabeçalho fixo
     const head = this.panel.createDiv({ cls: 'nm-drawer-head' });
-    head.createEl('h2', { cls: 'nm-drawer-title', text: 'Ajustes', attr: { id: `${this.uid}-title` } });
-    this.closeBtn = head.createEl('button', { cls: 'nm-icon-btn', attr: { type: 'button', 'aria-label': 'Fechar ajustes' } });
+    head.createEl('h2', { cls: 'nm-drawer-title', text: t('Ajustes'), attr: { id: `${this.uid}-title` } });
+    this.closeBtn = head.createEl('button', { cls: 'nm-icon-btn', attr: { type: 'button', 'aria-label': t('Fechar ajustes') } });
     setIcon(this.closeBtn, 'x');
 
     // corpo rolável
@@ -132,8 +127,8 @@ export class SettingsDrawer {
 
     // rodapé fixo
     const foot = this.panel.createDiv({ cls: 'nm-drawer-foot' });
-    this.statusEl = foot.createSpan({ cls: 'nm-drawer-status', text: SAVED, attr: { 'aria-live': 'polite' } });
-    this.resetBtn = foot.createEl('button', { cls: 'nm-drawer-reset', text: 'Restaurar padrão', attr: { type: 'button' } });
+    this.statusEl = foot.createSpan({ cls: 'nm-drawer-status', text: t('Salvo neste cofre'), attr: { 'aria-live': 'polite' } });
+    this.resetBtn = foot.createEl('button', { cls: 'nm-drawer-reset', text: t('Restaurar padrão'), attr: { type: 'button' } });
 
     // a gaveta fica sobre a tela 3D: roda do mouse e toque não chegam à câmera, e o teclado não dispara atalhos da view
     this.on(this.panel, 'wheel', (e) => e.stopPropagation());
@@ -206,26 +201,26 @@ export class SettingsDrawer {
   // ---- construção ----
 
   private buildPresets(body: HTMLElement): void {
-    body.createDiv({ cls: 'nm-drawer-label', text: 'Estilo' });
-    const row = body.createDiv({ cls: 'nm-choices', attr: { role: 'group', 'aria-label': 'Estilo' } });
+    body.createDiv({ cls: 'nm-drawer-label', text: t('Estilo') });
+    const row = body.createDiv({ cls: 'nm-choices', attr: { role: 'group', 'aria-label': t('Estilo') } });
     for (const p of PRESETS) {
       const el = row.createEl('button', {
         cls: 'nm-choice',
-        text: p.label,
+        text: t(p.label),
         attr: { type: 'button', 'aria-pressed': 'false' },
       });
       this.on(el, 'click', () => this.applyPreset(p.id));
       this.presetBtns.push({ id: p.id, el });
     }
     // "Meu": estado sem nome, acende quando os valores não batem com nenhum estilo pronto
-    this.mineEl = row.createEl('span', { cls: 'nm-choice nm-drawer-mine', text: 'Meu' });
+    this.mineEl = row.createEl('span', { cls: 'nm-choice nm-drawer-mine', text: t('Meu') });
   }
 
   private buildBackground(body: HTMLElement): void {
-    body.createDiv({ cls: 'nm-drawer-label', text: 'Fundo' });
-    const row = body.createDiv({ cls: 'nm-choices', attr: { role: 'group', 'aria-label': 'Fundo' } });
+    body.createDiv({ cls: 'nm-drawer-label', text: t('Fundo') });
+    const row = body.createDiv({ cls: 'nm-choices', attr: { role: 'group', 'aria-label': t('Fundo') } });
     for (const b of BACKGROUNDS) {
-      const el = row.createEl('button', { cls: 'nm-choice', text: b.label, attr: { type: 'button', 'aria-pressed': 'false' } });
+      const el = row.createEl('button', { cls: 'nm-choice', text: t(b.label), attr: { type: 'button', 'aria-pressed': 'false' } });
       this.on(el, 'click', () => {
         this.opts.get().visual.background = b.id;
         this.syncBackground();
@@ -239,7 +234,7 @@ export class SettingsDrawer {
   private buildGroup(body: HTMLElement, group: Group): void {
     const fields = FIELDS.filter((f) => f.group === group);
     if (fields.length === 0) return;
-    body = this.section(body, group, group === GROUPS[0]);
+    body = this.section(body, t(group), group === GROUPS[0]);
     for (const f of fields) {
       if (f.min === undefined) this.buildSwitch(body, f);
       else this.buildRange(body, f);
@@ -247,17 +242,17 @@ export class SettingsDrawer {
   }
 
   private buildConnections(body: HTMLElement): void {
-    body = this.section(body, 'Sugestões');
+    body = this.section(body, t('Sugestões'));
     const id = `${this.uid}-showInferred`;
     const row = body.createDiv({ cls: 'nm-drawer-row is-switch' });
-    row.createEl('label', { cls: 'nm-drawer-label', text: 'Mostrar sugestões', attr: { for: id } });
+    row.createEl('label', { cls: 'nm-drawer-label', text: t('Mostrar sugestões'), attr: { for: id } });
     this.inferredEl = row.createEl('button', {
       cls: 'nm-drawer-switch',
       attr: { id, type: 'button', role: 'switch', 'aria-checked': 'false' },
     });
     body.createDiv({
       cls: 'nm-drawer-note',
-      text: 'Linha cheia: links que você escreveu. Linha tracejada: ligações sugeridas pelo plugin, que nunca são gravadas nas notas.',
+      text: t('Linha cheia: links que você escreveu. Linha tracejada: ligações sugeridas pelo plugin, que nunca são gravadas nas notas.'),
     });
     this.on(this.inferredEl, 'click', () => {
       const s = this.opts.get();
@@ -268,11 +263,11 @@ export class SettingsDrawer {
   }
 
   private buildPerformance(body: HTMLElement): void {
-    body = this.section(body, 'Desempenho');
+    body = this.section(body, t('Desempenho'));
 
     const id = `${this.uid}-fps`;
     const row = body.createDiv({ cls: 'nm-drawer-row' });
-    row.createEl('label', { cls: 'nm-drawer-label', text: 'Limite de quadros', attr: { for: id } });
+    row.createEl('label', { cls: 'nm-drawer-label', text: t('Limite de quadros'), attr: { for: id } });
     const track = row.createDiv({ cls: 'nm-drawer-track' });
     this.fpsInput = track.createEl('input', {
       cls: 'nm-drawer-range',
@@ -292,14 +287,14 @@ export class SettingsDrawer {
 
     const field = body.createDiv({
       cls: 'nm-drawer-field',
-      attr: { title: 'Automática: baixa sozinha quando os quadros atrasam.' },
+      attr: { title: t('Automática: baixa sozinha quando os quadros atrasam.') },
     });
-    field.createDiv({ cls: 'nm-drawer-label', text: 'Qualidade' });
-    const chips = field.createDiv({ cls: 'nm-choices', attr: { role: 'group', 'aria-label': 'Qualidade' } });
+    field.createDiv({ cls: 'nm-drawer-label', text: t('Qualidade') });
+    const chips = field.createDiv({ cls: 'nm-choices', attr: { role: 'group', 'aria-label': t('Qualidade') } });
     for (const q of QUALITY) {
       const el = chips.createEl('button', {
         cls: 'nm-choice',
-        text: q.label,
+        text: t(q.label),
         attr: { type: 'button', 'aria-pressed': 'false' },
       });
       this.on(el, 'click', () => {
@@ -325,8 +320,8 @@ export class SettingsDrawer {
     const min = f.min ?? 0;
     const max = f.max ?? 1;
     const id = `${this.uid}-${f.key}`;
-    const row = body.createDiv({ cls: 'nm-drawer-row', attr: f.hint ? { title: f.hint } : {} });
-    row.createEl('label', { cls: 'nm-drawer-label', text: f.label, attr: { for: id } });
+    const row = body.createDiv({ cls: 'nm-drawer-row', attr: f.hint ? { title: t(f.hint) } : {} });
+    row.createEl('label', { cls: 'nm-drawer-label', text: t(f.label), attr: { for: id } });
 
     const track = row.createDiv({ cls: 'nm-drawer-track' });
     const input = track.createEl('input', {
@@ -359,8 +354,8 @@ export class SettingsDrawer {
 
   private buildSwitch(body: HTMLElement, f: FieldSpec): void {
     const id = `${this.uid}-${f.key}`;
-    const row = body.createDiv({ cls: 'nm-drawer-row is-switch', attr: f.hint ? { title: f.hint } : {} });
-    row.createEl('label', { cls: 'nm-drawer-label', text: f.label, attr: { for: id } });
+    const row = body.createDiv({ cls: 'nm-drawer-row is-switch', attr: f.hint ? { title: t(f.hint) } : {} });
+    row.createEl('label', { cls: 'nm-drawer-label', text: t(f.label), attr: { for: id } });
     const el = row.createEl('button', {
       cls: 'nm-drawer-switch',
       attr: { id, type: 'button', role: 'switch', 'aria-checked': 'false' },
@@ -495,7 +490,7 @@ export class SettingsDrawer {
   private paintStatus(): void {
     if (this.destroyed) return;
     const error = this.failed && this.pending === 0;
-    this.statusEl.setText(this.pending > 0 ? 'Salvando…' : error ? 'Não foi salvo' : SAVED);
+    this.statusEl.setText(this.pending > 0 ? t('Salvando…') : error ? t('Não foi salvo') : t('Salvo neste cofre'));
     this.statusEl.toggleClass('is-error', error);
   }
 

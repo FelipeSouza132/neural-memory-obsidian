@@ -31,8 +31,9 @@
 | **Living 3D neural graph** | Amber-glowing WebGL network with organic cell bodies, branching dendrites, ambient synaptic pulses and deterministic cluster layouts. |
 | **Your links** | Solid lines: wikilinks, markdown links and frontmatter property links (e.g. `sources:`). |
 | **Suggestions** | Dashed lines with transparent reasons: rare shared tags, shared frontmatter properties, co-citations and local TF-IDF text similarity. Never written to your notes. |
-| **Live visual controls** | Tune space, links, pulses, neurons, camera and light from the in-view panel, or pick a preset: **Íris**, **Original** (v0.1 look), **Calmo**, **Vivo** and **Bateria**. Saved per vault in `data.json`. |
-| **Backgrounds** | **Tecido neural** (out-of-focus neural tissue, default), **Nebulosa** (ember clouds and stars) or **Sem fundo** (plain black), with an intensity slider. Painted once on the GPU, then only read each frame. |
+| **Live visual controls** | Tune space, links, pulses, neurons, camera and light from the in-view panel, or pick a style: **Iris**, **Original** (v0.1 look), **Calm**, **Vivid** and **Battery**. Saved per vault in `data.json`. |
+| **Backgrounds** | **Neural tissue** (default), **Nebula** or **None** (plain black), barely visible so the neurons stay in front, with an intensity slider. Painted once on the GPU, then only read each frame. |
+| **English and Portuguese** | Follows Obsidian's language: Portuguese for Portuguese, English for every other. You can also pick it in the plugin settings. |
 | **Cluster navigation** | Fly between clusters by name along the bottom edge or with `[` / `]`, and return to the overview in one keypress. |
 | **Incremental indexing** | Only re-reads notes whose `mtime` or size changed since the last scan. |
 | **No startup cost** | With the network closed the plugin reads nothing and keeps nothing in memory. When a network tab is restored, it waits until Obsidian is ready and idle. |
@@ -40,8 +41,8 @@
 | **Zero-CPU idle** | When the tab is hidden or Obsidian is minimized, the render loop stops completely. |
 
 <p align="center">
-  <img src="docs/screenshots/settings.png" alt="The Ajustes panel: presets and collapsible groups of live controls" width="900">
-  <br><sub>The <b>Ajustes</b> (<i>settings</i>) panel. Demo vault with sample notes.</sub>
+  <img src="docs/screenshots/settings.png" alt="The Settings panel: styles, background and collapsible groups of live controls" width="900">
+  <br><sub>The <b>Settings</b> panel. Demo vault with sample notes.</sub>
 </p>
 
 ## Installation
@@ -58,12 +59,9 @@
 
 ## Usage
 
-> [!TIP]
-> The plugin's interface is currently in **Portuguese**. Command and button names below are shown as they appear in the app, with a translation.
-
 | Action | How |
 | --- | --- |
-| Open Neural Memory | Brain icon in the left ribbon, or Command Palette → **Neural Memory: Abrir a rede neural** (*open the neural network*) |
+| Open Neural Memory | Brain icon in the left ribbon, or Command Palette → **Neural Memory: Open the neural network** |
 | Orbit / zoom | Drag to rotate · mouse wheel or pinch to zoom |
 | Open a note | Single-click a neuron (opens alongside, the 3D view stays visible) |
 | Focus and open | Double-click a neuron |
@@ -72,12 +70,13 @@
 | Switch clusters | Cluster names at the bottom, or `[` and `]` |
 | Back to overview / clear selection | `Esc` or `H` |
 
-Other commands: **Reindexar o cofre do zero** (*reindex the vault from scratch*) and **Medir desempenho** (*20 s performance measurement, with the network open*).
+Other commands: **Reindex the vault from scratch** and **Measure performance** (20 s, with the network open).
 
 ## Settings
 
 In **Settings → Neural Memory**:
 
+- **Language**: automatic (follows Obsidian), Portuguese or English.
 - **Performance**: FPS cap (15 to 60, default 30) and render quality (auto, ultra, high, medium, low; auto steps down by itself when frames lag).
 - **Suggestions**: show them or not, how strict they are, how many per note, and each signal on its own: tags, properties, context (co-citations) and text similarity.
 - **Notes**: open the note on selection, and excluded folders (one per line; Obsidian's own excluded files are skipped too).
@@ -85,7 +84,7 @@ In **Settings → Neural Memory**:
 ### Scale and limits
 
 - **Small to medium vaults (~50–250 notes):** the network is computed in ~0.1 to 0.6 s, with ~10 MB of JavaScript memory.
-- **Larger vaults (~1,000 notes):** ~2 s in the background, with ~25 MB. The window stays responsive meanwhile. Use **excluded folders** and the **Bateria** preset for very large vaults.
+- **Larger vaults (~1,000 notes):** ~2 s in the background, with ~25 MB. The window stays responsive meanwhile. Use **excluded folders** and the **Battery** style for very large vaults.
 - Editing text never rebuilds the network; only new, removed, renamed or relinked notes do.
 - **Lexical, not semantic:** text suggestions use local TF-IDF (shared vocabulary), not remote embeddings. Fast and private, but it matches shared terms rather than synonyms.
 

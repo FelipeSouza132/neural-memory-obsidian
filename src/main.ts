@@ -1,6 +1,7 @@
-import { Notice, Plugin, TFile, type TAbstractFile, type WorkspaceLeaf } from 'obsidian';
+import { Notice, Plugin, TFile, moment, type TAbstractFile, type WorkspaceLeaf } from 'obsidian';
 import { Calc, CalcClosed } from './calc/Calc';
 import { pack } from './calc/jobs';
+import { setLanguage, t } from './i18n';
 import { hash32 } from './index/text';
 import type { Inferred } from './index/relations';
 import { VaultIndex } from './index/VaultIndex';
@@ -64,19 +65,26 @@ export default class NeuralMemoryPlugin extends Plugin {
 
     this.registerView(VIEW_TYPE, (leaf) => new NeuralView(leaf, this));
     this.addRibbonIcon('brain-circuit', 'Neural Memory', () => this.activateView());
-    this.addCommand({ id: 'open', name: 'Abrir a rede neural', callback: () => this.activateView() });
+    this.applyLanguage();
+    this.addSettingTab(new NeuralMemorySettingTab(this.app, this));
+  }
+
+  /** Idioma escolhido (ou o do Obsidian): comandos e redes abertas. Repetir o id de um comando só troca o nome dele. */
+  applyLanguage() {
+    setLanguage(this.settings.language, moment.locale());
+    this.addCommand({ id: 'open', name: t('Abrir a rede neural'), callback: () => this.activateView() });
     this.addCommand({
       id: 'benchmark',
-      name: 'Medir desempenho (20 s, com a rede aberta)',
+      name: t('Medir desempenho (20 s, com a rede aberta)'),
       callback: async () => {
         const v = this.views()[0];
-        if (!v) return new Notice('Neural Memory: abra a rede antes de medir');
-        new Notice('Neural Memory: medindo por 20 s; deixe a aba visível');
+        if (!v) return new Notice(`Neural Memory: ${t('abra a rede antes de medir')}`);
+        new Notice(`Neural Memory: ${t('medindo por 20 s; deixe a aba visível')}`);
         await v.runBenchmark(20);
       },
     });
-    this.addCommand({ id: 'reindex', name: 'Reindexar o cofre do zero', callback: () => this.reindexAll() });
-    this.addSettingTab(new NeuralMemorySettingTab(this.app, this));
+    this.addCommand({ id: 'reindex', name: t('Reindexar o cofre do zero'), callback: () => this.reindexAll() });
+    for (const v of this.views()) v.relabel();
   }
 
   onunload() {
@@ -341,7 +349,7 @@ export default class NeuralMemoryPlugin extends Plugin {
 
   async reindexAll() {
     if (this.reindexing) return;
-    if (!this.live) return void new Notice('Neural Memory: abra a rede antes de reindexar');
+    if (!this.live) return void new Notice(`Neural Memory: ${t('abra a rede antes de reindexar')}`);
     this.reindexing = true;
     try {
       this.index.records.clear();
@@ -349,7 +357,7 @@ export default class NeuralMemoryPlugin extends Plugin {
       this.lastIndexMs = rep.ms;
       this.scheduleSave();
       await this.refresh();
-      new Notice(`Neural Memory: ${rep.added.length} notas indexadas em ${Math.round(rep.ms)} ms`);
+      new Notice(`Neural Memory: ${t('{n} notas indexadas em {ms} ms', { n: rep.added.length, ms: Math.round(rep.ms) })}`);
     } finally {
       this.reindexing = false;
     }

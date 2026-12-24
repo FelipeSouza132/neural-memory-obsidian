@@ -1,13 +1,15 @@
 // Ajustes visuais da rede: um único contrato lido pelo painel (ui/SettingsDrawer), pelas configurações salvas
 // (settings.ts → data.json do plugin, por cofre) e pelo motor (view.ts copia para EngineSettings.neural).
 
+import type { Msg } from './i18n';
+
 /** live = vale no próximo quadro; tissue = refaz filamentos/dendritos; layout = refaz posições e tecido. */
 export type Apply = 'live' | 'tissue' | 'layout';
 
 /** Fundo atrás da rede. Não faz parte do estilo: trocar de estilo mantém o fundo escolhido. */
 export type Background = 'tecido' | 'nebulosa' | 'nenhum';
 
-export const BACKGROUNDS: { id: Background; label: string }[] = [
+export const BACKGROUNDS: { id: Background; label: Msg }[] = [
   { id: 'tecido', label: 'Tecido neural' },
   { id: 'nebulosa', label: 'Nebulosa' },
   { id: 'nenhum', label: 'Sem fundo' },
@@ -69,7 +71,7 @@ export type VisualKey = keyof VisualSettings;
 
 export interface FieldSpec {
   key: VisualKey;
-  label: string;
+  label: Msg;
   group: 'Espaço' | 'Ligações' | 'Pulsos' | 'Neurônios' | 'Câmera e luz' | 'Fundo';
   apply: Apply;
   /** ausente = interruptor (boolean) */
@@ -78,11 +80,11 @@ export interface FieldSpec {
   step?: number;
   /** como mostrar o valor: multiplicador (1,2×), porcentagem, inteiro ou graus */
   unit?: 'x' | '%' | 'int' | 'deg';
-  hint?: string;
+  hint?: Msg;
 }
 
 /** Fica fora de FIELDS porque não conta para saber qual estilo está aceso. */
-export const BACKGROUND_LEVEL: FieldSpec = { key: 'backgroundLevel', label: 'Intensidade', group: 'Fundo', apply: 'live', min: 0.2, max: 2, step: 0.05, unit: '%' };
+export const BACKGROUND_LEVEL: FieldSpec = { key: 'backgroundLevel', label: 'Intensidade', group: 'Fundo', apply: 'live', min: 0.2, max: 3, step: 0.05, unit: '%' };
 
 export const FIELDS: FieldSpec[] = [
   { key: 'repulsion', label: 'Distância entre neurônios', group: 'Espaço', apply: 'layout', min: 0.3, max: 3, step: 0.05, unit: 'x' },
@@ -154,7 +156,7 @@ export const ORIGINAL: VisualSettings = {
   dendriteLength: 1, organic: false, morphology: 0, depthFocus: 0, bloomRadius: 0.75, bloomThreshold: 0, whiteLock: 0.5,
 };
 
-export const PRESETS: { id: string; label: string; values: VisualSettings }[] = [
+export const PRESETS: { id: string; label: Msg; values: VisualSettings }[] = [
   { id: 'iris', label: 'Íris', values: IRIS },
   { id: 'original', label: 'Original', values: ORIGINAL },
   { id: 'calmo', label: 'Calmo', values: { ...IRIS, pulseSpeed: 0.6, frequency: 0.45, tail: 1.4, rotation: 0.4, motion: 0.6, filamentGlow: 0.85, bloom: 0.85, maxFanout: 3 } },

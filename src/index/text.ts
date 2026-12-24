@@ -23,6 +23,9 @@ const STOP = new Set(
   ).split(/\s+/),
 );
 
+/** Palavras em qualquer alfabeto, não só no latino. */
+const WORD = /[\p{L}\p{N}][\p{L}\p{N}-]*/gu;
+
 /** Remove acentos e baixa a caixa. */
 export function fold(s: string): string {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -77,12 +80,12 @@ export function termVector(md: string, title: string, maxTerms = 80): TermVector
     const h = hash32(stem(raw));
     counts.set(h, (counts.get(h) ?? 0) + weight);
   };
-  for (const m of text.matchAll(/[a-z0-9][a-z0-9-]*/g)) {
+  for (const m of text.matchAll(WORD)) {
     words++;
     add(m[0], 1);
   }
   // o título pesa mais: diz do que a nota trata
-  for (const m of fold(title).matchAll(/[a-z0-9][a-z0-9-]*/g)) add(m[0], 3);
+  for (const m of fold(title).matchAll(WORD)) add(m[0], 3);
   const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, maxTerms);
   const max = top.length ? top[0][1] : 1;
   const terms = top.map(([h, c]) => [h, Math.round((0.5 + 0.5 * (c / max)) * 1000) / 1000] as [number, number]);

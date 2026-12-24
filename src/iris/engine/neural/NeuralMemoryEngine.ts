@@ -3,6 +3,7 @@ import { vaults, vaultOrder, rgb, type VaultId } from '../../design/DesignSystem
 import type { Note } from '../../data/notes';
 import type { Input } from '../core/Input';
 import { OrbitRig } from '../core/OrbitRig';
+import { t } from '../../../i18n';
 import { Backdrop } from './backdrop';
 import { LAYER_BLOOM, LAYER_OCCLUDER, type FrameContext, type NeuralSettings, type QualityTier, type SceneEngine } from '../core/types';
 import { clamp, damp, easeInOutCubic, easeOutCubic } from '../math/ease';
@@ -385,14 +386,14 @@ export class NeuralMemoryEngine implements SceneEngine {
         const folder = g.notes[i].folder;
         // nome pela subpasta ("wiki/projetos" → "projetos"; "area/wiki" → "area"); notas soltas → "raiz"
         const parts = folder ? folder.split('/') : [];
-        const name = !parts.length ? 'raiz' : parts[0] === 'wiki' && parts[1] ? parts[1] : parts[0];
+        const name = !parts.length ? t('raiz') : parts[0] === 'wiki' && parts[1] ? parts[1] : parts[0];
         folders.set(name, (folders.get(name) ?? 0) + 1);
         for (const t of g.notes[i].tags) if (t !== 'hub' && t.length > 2) tags.set(t, (tags.get(t) ?? 0) + 1);
       }
       const v = vaultOrder[votes.indexOf(Math.max(...votes))];
       const domFolder = [...folders].sort((a, b) => b[1] - a[1])[0];
       const tag = [...tags].sort((a, b) => b[1] - a[1])[0]?.[0];
-      const topic = domFolder && domFolder[1] >= Math.max(2, members.length * 0.4) ? domFolder[0] : tag ?? 'geral';
+      const topic = domFolder && domFolder[1] >= Math.max(2, members.length * 0.4) ? domFolder[0] : tag ?? t('geral');
       out.push({ index: c, label: topic, vault: v, size: members.length }); // um cofre só; o rótulo é o tema
     }
     out.sort((a, b) => vaultOrder.indexOf(a.vault) - vaultOrder.indexOf(b.vault) || b.size - a.size);

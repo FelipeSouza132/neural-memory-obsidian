@@ -8,7 +8,8 @@ const IGNORED_PROPS = new Set([
   'criada', 'atualizada', 'created', 'updated', 'modified', 'date', 'data', 'fontes',
 ]);
 
-const CACHE_VERSION = 1;
+/** 2: palavras em qualquer alfabeto */
+const CACHE_VERSION = 2;
 /** quanto a indexação pode segurar a janela antes de devolver a vez (ms) */
 const SLICE = 10;
 const breathe = () => new Promise<void>((r) => window.setTimeout(r, 0));

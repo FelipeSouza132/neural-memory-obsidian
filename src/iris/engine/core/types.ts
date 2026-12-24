@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { Msg } from '../../../i18n';
 
 /** Camadas de render: o bloom é seletivo — só o que está em LAYER_BLOOM brilha. */
 export const LAYER_BLOOM = 1;
@@ -66,7 +67,7 @@ export interface EngineSettings {
 
 export interface QualityTier {
   level: number;
-  name: string;
+  name: Msg;
   dprCap: number;
   msaa: number;
   /** níveis de mip do bloom (0 = bloom desligado) */

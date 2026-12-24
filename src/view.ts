@@ -6,6 +6,8 @@ import type { LabelPoint, NeuralMemoryEngine } from './iris/engine/neural/Neural
 import type { Note } from './iris/data/notes';
 import type NeuralMemoryPlugin from './main';
 import type { Snapshot } from './main';
+import { count, num, t } from './i18n';
+import type { Inferred } from './index/relations';
 import { fold } from './index/text';
 import { vaults } from './iris/design/DesignSystem';
 import { applyLevel, type VisualSettings } from './visual';
@@ -23,7 +25,10 @@ const MAX_LABELS = 14;
 /** largura da gaveta de ajustes (a mesma do CSS): a rede desliza metade disso para continuar à vista */
 const DRAWER_W = 340;
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
+/** Por que o plugin sugeriu a ligação. */
+function why({ kind, label }: Inferred['reasons'][number]): string {
+  return kind === 'context' ? t('citadas juntas') : kind === 'semantic' ? t('texto {n}% semelhante', { n: label }) : label;
+}
 
 export class NeuralView extends ItemView {
   private stage: Stage | null = null;
@@ -74,7 +79,7 @@ export class NeuralView extends ItemView {
     this.labelLayer = this.root.createDiv({ cls: 'nm-labels' });
     for (let i = 0; i < MAX_LABELS; i++) this.labels.push(this.labelLayer.createDiv({ cls: 'nm-label' }));
     this.buildHud();
-    this.setEmpty('Abrindo a rede…');
+    this.setEmpty(t('Abrindo a rede…'));
     // render só com a aba visível; o Stage também pausa quando o Obsidian é minimizado
     this.registerInterval(window.setInterval(() => this.checkVisible(), 400));
     // atalhos: valem com o foco em qualquer lugar da rede (o canvas não segura foco), nunca em campos de texto
@@ -107,9 +112,8 @@ export class NeuralView extends ItemView {
     if (cap && this.stage === st) st.maxFps = this.plugin.settings.maxFps;
     const elapsed = (performance.now() - t0) / 1000;
     if (st.paused || this.stage !== st) return;
-    const fps = Math.round((frames / elapsed) * 10) / 10;
-    const jsPerFrame = Math.round((jsMs / Math.max(1, frames)) * 100) / 100;
-    new Notice(`Neural Memory: ${fps} fps, ${jsPerFrame} ms de JS por quadro, qualidade ${st.quality.tier.name}`);
+    const js = num(jsMs / Math.max(1, frames), 2);
+    new Notice(`Neural Memory: ${t('{fps} fps, {ms} ms de JS por quadro, qualidade {q}', { fps: num(frames / elapsed, 1), ms: js, q: t(st.quality.tier.name) })}`);
   }
 
   async onClose() {
@@ -145,7 +149,7 @@ export class NeuralView extends ItemView {
   private fail(e: unknown) {
     if (e instanceof CalcClosed || this.closed) return;
     console.error('[Neural Memory] a rede não abriu', e);
-    this.setEmpty('Não consegui montar a rede. Feche e abra esta aba para tentar de novo.');
+    this.setEmpty(t('Não consegui montar a rede. Feche e abra esta aba para tentar de novo.'));
   }
 
   private startStage({ Stage, NeuralMemoryEngine }: typeof import('./iris/engine')) {
@@ -279,7 +283,7 @@ export class NeuralView extends ItemView {
     this.computeDisplay(snap.notes);
     await this.build({ bornIds: snap.born, pulseIds: snap.touched, renamed: snap.renamed });
     if (this.closed || this.engine !== e) return;
-    this.setEmpty(snap.notes.length ? '' : 'Este cofre ainda não tem notas em Markdown.');
+    this.setEmpty(snap.notes.length ? '' : t('Este cofre ainda não tem notas em Markdown.'));
     if (!first) return;
     await this.stage?.warm();
     if (this.closed || !this.stage || this.stage.paused) return;
@@ -295,9 +299,9 @@ export class NeuralView extends ItemView {
     const search = top.createDiv({ cls: 'nm-search' });
     const box = search.createDiv({ cls: 'nm-search-box' });
     setIcon(box.createSpan({ cls: 'nm-icon' }), 'search');
-    this.searchEl = box.createEl('input', { type: 'search', placeholder: 'Buscar nota', attr: { 'aria-label': 'Buscar nota' } });
+    this.searchEl = box.createEl('input', { type: 'search', placeholder: t('Buscar nota'), attr: { 'aria-label': t('Buscar nota') } });
     this.resultsEl = search.createDiv({ cls: 'nm-results' });
-    const gear = top.createEl('button', { cls: 'nm-icon-btn nm-gear', attr: { type: 'button', 'aria-label': 'Ajustes da rede', 'aria-expanded': 'false' } });
+    const gear = top.createEl('button', { cls: 'nm-icon-btn nm-gear', attr: { type: 'button', 'aria-label': t('Ajustes da rede'), 'aria-expanded': 'false' } });
     setIcon(gear, 'sliders-horizontal');
     this.registerDomEvent(gear, 'click', () => this.drawer?.toggle());
     this.registerDomEvent(this.searchEl, 'input', () => this.runSearch());
@@ -311,7 +315,7 @@ export class NeuralView extends ItemView {
       }
     });
 
-    this.navEl = this.root.createDiv({ cls: 'nm-nav', attr: { role: 'navigation', 'aria-label': 'Grupos de notas' } });
+    this.navEl = this.root.createDiv({ cls: 'nm-nav', attr: { role: 'navigation', 'aria-label': t('Grupos de notas') } });
     // um só ouvinte para os nomes, que são refeitos a cada mudança de grupos
     this.registerDomEvent(this.navEl, 'click', (ev) => {
       const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-cluster]');
@@ -346,6 +350,19 @@ export class NeuralView extends ItemView {
     this.register(() => this.drawer?.destroy());
   }
 
+  /** Troca de idioma com a rede aberta: refaz só a interface; a cena 3D continua. */
+  relabel() {
+    if (this.closed || !this.root) return;
+    this.engine?.select(null);
+    this.drawer?.close();
+    this.drawer?.destroy();
+    for (const el of Array.from(this.root.children)) if (el !== this.canvas && el !== this.labelLayer) el.remove();
+    this.buildHud();
+    if (this.notes.length) this.computeDisplay(this.notes);
+    this.renderStats();
+    this.renderCluster();
+  }
+
   private setEmpty(text: string) {
     this.emptyEl.setText(text);
     this.emptyEl.toggleClass('is-on', !!text);
@@ -354,8 +371,8 @@ export class NeuralView extends ItemView {
   private renderStats() {
     const st = this.snap?.stats;
     if (!st) return;
-    const parts = [plural(st.notes, 'nota', 'notas'), plural(st.confirmed, 'link', 'links')];
-    if (st.inferred) parts.push(plural(st.inferred, 'sugestão', 'sugestões'));
+    const parts = [count(st.notes, 'nota', 'notas'), count(st.confirmed, 'link', 'links')];
+    if (st.inferred) parts.push(count(st.inferred, 'sugestão', 'sugestões'));
     this.statsEl.setText(parts.join(', '));
   }
 
@@ -374,14 +391,14 @@ export class NeuralView extends ItemView {
       b.toggleClass('is-on', index === cur);
       return b;
     };
-    item(-1, 'Ver a rede inteira (Esc)').setText('Visão geral');
+    item(-1, t('Ver a rede inteira (Esc)')).setText(t('Visão geral'));
     // rótulos repetidos ("wiki", "wiki") ganham número
     const seen = new Map<string, number>();
     for (const c of list) {
       const k = (seen.get(c.label) ?? 0) + 1;
       seen.set(c.label, k);
       const name = k > 1 ? `${c.label} ${k}` : c.label;
-      const b = item(c.index, plural(c.size, 'nota', 'notas'));
+      const b = item(c.index, count(c.size, 'nota', 'notas'));
       b.createSpan({ cls: 'nm-group-dot' }).style.setProperty('--nm-dot', vaults[c.vault].color);
       b.appendText(name);
     }
@@ -404,12 +421,12 @@ export class NeuralView extends ItemView {
   }
 
   private computeDisplay(notes: Note[]) {
-    const count = new Map<string, number>();
-    for (const n of notes) count.set(n.title, (count.get(n.title) ?? 0) + 1);
+    const same = new Map<string, number>();
+    for (const n of notes) same.set(n.title, (same.get(n.title) ?? 0) + 1);
     this.display.clear();
     for (const n of notes) {
-      if ((count.get(n.title) ?? 0) < 2) continue;
-      const top = (n.folder ?? '').split('/')[0] || 'raiz';
+      if ((same.get(n.title) ?? 0) < 2) continue;
+      const top = (n.folder ?? '').split('/')[0] || t('raiz');
       this.display.set(n.id, `${n.title} (${top})`);
     }
   }
@@ -447,7 +464,7 @@ export class NeuralView extends ItemView {
         this.userPick = false;
       });
     }
-    if (!hits.length) this.resultsEl.createDiv({ cls: 'nm-result nm-muted', text: 'Nenhuma nota com esse nome' });
+    if (!hits.length) this.resultsEl.createDiv({ cls: 'nm-result nm-muted', text: t('Nenhuma nota com esse nome') });
   }
 
   private onSelect(i: number | null) {
@@ -458,12 +475,12 @@ export class NeuralView extends ItemView {
     const n = e.noteAt(i);
     const head = this.card.createDiv({ cls: 'nm-card-head' });
     head.createDiv({ cls: 'nm-card-title', text: n.title });
-    const close = head.createEl('button', { cls: 'nm-icon-btn', attr: { type: 'button', 'aria-label': 'Fechar' } });
+    const close = head.createEl('button', { cls: 'nm-icon-btn', attr: { type: 'button', 'aria-label': t('Fechar') } });
     setIcon(close, 'x');
     close.addEventListener('click', () => e.select(null));
-    const where = [n.folder ?? 'Raiz do cofre', ...n.tags.map((t) => `#${t}`)];
+    const where = [n.folder ?? t('Raiz do cofre'), ...n.tags.map((t) => `#${t}`)];
     this.card.createDiv({ cls: 'nm-card-meta', text: where.join('  ') });
-    const open = this.card.createEl('button', { cls: 'nm-open', text: 'Abrir nota', attr: { type: 'button' } });
+    const open = this.card.createEl('button', { cls: 'nm-open', text: t('Abrir nota'), attr: { type: 'button' } });
     open.addEventListener('click', () => void this.openNote(i, true));
     const nb = e.neighbors(i);
     const reasons = new Map((this.snap?.inferred.get(n.id) ?? []).map((x) => [x.id, x]));
@@ -475,14 +492,14 @@ export class NeuralView extends ItemView {
         const m = e.noteAt(j);
         const row = box.createEl('button', { cls: 'nm-rel-item', attr: { type: 'button' } });
         row.createSpan({ text: this.titleOf(m) });
-        const why = inferred ? reasons.get(m.id) : undefined;
-        if (why?.reasons.length) row.createSpan({ cls: 'nm-why', text: why.reasons.map((r) => r.label).join(', ') });
+        const link = inferred ? reasons.get(m.id) : undefined;
+        if (link?.reasons.length) row.createSpan({ cls: 'nm-why', text: link.reasons.map(why).join(', ') });
         row.addEventListener('click', () => { this.userPick = true; e.select(j); this.userPick = false; });
       }
-      if (items.length > 12) box.createDiv({ cls: 'nm-why', text: `e mais ${items.length - 12}` });
+      if (items.length > 12) box.createDiv({ cls: 'nm-why', text: t('e mais {n}', { n: items.length - 12 }) });
     };
-    list('Links da nota', nb.filter((j) => !e.isInferred(i, j)), false);
-    list('Sugestões', nb.filter((j) => e.isInferred(i, j)), true);
+    list(t('Links da nota'), nb.filter((j) => !e.isInferred(i, j)), false);
+    list(t('Sugestões'), nb.filter((j) => e.isInferred(i, j)), true);
     if (this.userPick && this.plugin.settings.openOnSelect) void this.openNote(i, false);
   }
 

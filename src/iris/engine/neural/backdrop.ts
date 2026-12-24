@@ -10,8 +10,8 @@ export type BackdropKind = 'tecido' | 'nebulosa';
 
 /** Lado de cada face. Pequeno de propósito: ampliado na tela, já sai desfocado, sem custo por quadro. */
 const SIZE = 340;
-/** Brilho de cada desenho com a intensidade em 100%: apagado o bastante para os neurônios ficarem na frente. */
-const GAIN: Record<BackdropKind, number> = { tecido: 0.58, nebulosa: 0.5 };
+/** Brilho de cada desenho com a intensidade em 100%: quase não aparece, para a atenção ficar nos neurônios. */
+const GAIN: Record<BackdropKind, number> = { tecido: 0.2, nebulosa: 0.18 };
 
 const COMMON = /* glsl */ `
 precision highp float;

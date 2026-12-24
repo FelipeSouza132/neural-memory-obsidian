@@ -1,11 +1,13 @@
 import { PluginSettingTab, Setting, type App } from 'obsidian';
 import type NeuralMemoryPlugin from './main';
+import { t, type LanguageChoice, type Msg } from './i18n';
 import { DEFAULT_RELATIONS, type RelationOptions } from './index/relations';
 import { IRIS, type VisualSettings } from './visual';
 
 export type QualityChoice = 'auto' | 'ultra' | 'high' | 'medium' | 'low';
 
 export interface NeuralMemorySettings {
+  language: LanguageChoice;
   maxFps: number;
   quality: QualityChoice;
   showInferred: boolean;
@@ -17,6 +19,7 @@ export interface NeuralMemorySettings {
 }
 
 export const DEFAULT_SETTINGS: NeuralMemorySettings = {
+  language: 'auto',
   maxFps: 30,
   quality: 'auto',
   showInferred: true,
@@ -41,57 +44,71 @@ export class NeuralMemorySettingTab extends PluginSettingTab {
     };
     containerEl.empty();
 
-    new Setting(containerEl).setName('Desempenho').setHeading();
     new Setting(containerEl)
-      .setName('Limite de FPS')
-      .setDesc('Menos quadros, menos bateria. A rede só é desenhada com a aba aberta e visível.')
+      .setName(t('Idioma'))
+      .setDesc(t('Automático: segue o idioma do Obsidian.'))
+      .addDropdown((d) =>
+        d.addOptions({ auto: t('Automático'), pt: 'Português', en: 'English' })
+          .setValue(s.language)
+          .onChange(async (v) => {
+            s.language = v as LanguageChoice;
+            await this.plugin.saveSettings();
+            this.plugin.applyLanguage();
+            this.display();
+          }),
+      );
+
+    new Setting(containerEl).setName(t('Desempenho')).setHeading();
+    new Setting(containerEl)
+      .setName(t('Limite de quadros'))
+      .setDesc(t('Menos quadros, menos bateria. A rede só é desenhada com a aba aberta e visível.'))
       .addDropdown((d) => {
         for (const v of [15, 24, 30, 45, 60]) d.addOption(String(v), `${v} fps`);
         d.setValue(String(s.maxFps)).onChange(async (v) => { s.maxFps = Number(v); await save(); });
       });
     new Setting(containerEl)
-      .setName('Qualidade')
-      .setDesc('Automática: baixa sozinha quando os quadros atrasam.')
+      .setName(t('Qualidade'))
+      .setDesc(t('Automática: baixa sozinha quando os quadros atrasam.'))
       .addDropdown((d) =>
-        d.addOptions({ auto: 'Automática', ultra: 'Ultra', high: 'Alta', medium: 'Média', low: 'Baixa' })
+        d.addOptions({ auto: t('Automática'), ultra: t('Ultra'), high: t('Alta'), medium: t('Média'), low: t('Baixa') })
           .setValue(s.quality)
           .onChange(async (v) => { s.quality = v as QualityChoice; await save(); }),
       );
     new Setting(containerEl)
-      .setName('Aparência da rede')
-      .setDesc('Distâncias, ligações, pulsos, neurônios, câmera e luz ficam no botão de ajustes, no alto da própria rede.')
-      .addButton((b) => b.setButtonText('Abrir a rede').onClick(() => void this.plugin.activateView(true)));
+      .setName(t('Aparência da rede'))
+      .setDesc(t('Fundo, distâncias, ligações, pulsos, neurônios, câmera e luz ficam no botão de ajustes, no alto da própria rede.'))
+      .addButton((b) => b.setButtonText(t('Abrir a rede')).onClick(() => void this.plugin.activateView(true)));
 
-    new Setting(containerEl).setName('Sugestões').setHeading();
+    new Setting(containerEl).setName(t('Sugestões')).setHeading();
     new Setting(containerEl)
-      .setName('Mostrar sugestões')
-      .setDesc('Além dos links que você escreveu, a rede mostra ligações sugeridas pelo plugin. Elas nunca são gravadas nas notas.')
+      .setName(t('Mostrar sugestões'))
+      .setDesc(t('Além dos links que você escreveu, a rede mostra ligações sugeridas pelo plugin. Elas nunca são gravadas nas notas.'))
       .addToggle((t) => t.setValue(s.showInferred).onChange(async (v) => { s.showInferred = v; await save(true); }));
     new Setting(containerEl)
-      .setName('Rigor das sugestões')
-      .setDesc('Mais alto: menos sugestões, mais certeiras.')
+      .setName(t('Rigor das sugestões'))
+      .setDesc(t('Mais alto: menos sugestões, mais certeiras.'))
       .addSlider((sl) => sl.setLimits(0.2, 0.8, 0.02).setValue(s.relations.threshold).setDynamicTooltip()
         .onChange(async (v) => { s.relations.threshold = v; await save(true); }));
     new Setting(containerEl)
-      .setName('Sugestões por nota')
+      .setName(t('Sugestões por nota'))
       .addSlider((sl) => sl.setLimits(1, 8, 1).setValue(s.relations.perNote).setDynamicTooltip()
         .onChange(async (v) => { s.relations.perNote = v; await save(true); }));
-    const toggle = (name: string, key: 'useTags' | 'useProps' | 'useContext' | 'useSemantic', desc: string) =>
-      new Setting(containerEl).setName(name).setDesc(desc)
+    const toggle = (name: Msg, key: 'useTags' | 'useProps' | 'useContext' | 'useSemantic', desc: Msg) =>
+      new Setting(containerEl).setName(t(name)).setDesc(t(desc))
         .addToggle((t) => t.setValue(s.relations[key]).onChange(async (v) => { s.relations[key] = v; await save(true); }));
     toggle('Por tags', 'useTags', 'Tags em comum, as raras pesam mais.');
     toggle('Por propriedades', 'useProps', 'Mesmo valor numa propriedade (datas ficam de fora).');
     toggle('Por contexto', 'useContext', 'Notas citadas pela mesma nota, ou que citam a mesma nota.');
     toggle('Por semelhança de texto', 'useSemantic', 'TF-IDF local, sem modelo nem internet.');
 
-    new Setting(containerEl).setName('Notas').setHeading();
+    new Setting(containerEl).setName(t('Notas')).setHeading();
     new Setting(containerEl)
-      .setName('Abrir a nota ao selecionar')
-      .setDesc('Clique num neurônio abre a nota ao lado. Desligado: só pelo cartão ou com duplo clique.')
+      .setName(t('Abrir a nota ao selecionar'))
+      .setDesc(t('Clique num neurônio abre a nota ao lado. Desligado: só pelo cartão ou com duplo clique.'))
       .addToggle((t) => t.setValue(s.openOnSelect).onChange(async (v) => { s.openOnSelect = v; await save(); }));
     new Setting(containerEl)
-      .setName('Pastas excluídas')
-      .setDesc('Uma por linha. Os "arquivos excluídos" do Obsidian também ficam de fora.')
+      .setName(t('Pastas excluídas'))
+      .setDesc(t('Uma por linha. Os "arquivos excluídos" do Obsidian também ficam de fora.'))
       .addTextArea((ta) => {
         ta.setValue(s.excludedFolders.join('\n')).onChange(async (v) => {
           s.excludedFolders = v.split('\n').map((x) => x.trim()).filter(Boolean);

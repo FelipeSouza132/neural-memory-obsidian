@@ -1,7 +1,7 @@
 {
 	"id": "neural-memory",
 	"name": "Neural Memory",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"minAppVersion": "1.7.2",
 	"description": "Explore your vault as a living 3D neural network with confirmed links, local TF-IDF inferred connections, and live visual controls. Local, offline, and read-only.",
 	"author": "Felipe Souza",

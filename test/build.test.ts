@@ -93,7 +93,7 @@ describe('aparência salva em versões anteriores', () => {
     const { background: _i, ...iris } = IRIS;
     expect(mergeVisual(original).background).toBe('nenhum');
     expect(mergeVisual(iris).background).toBe('tecido');
-    expect(mergeVisual({ ...IRIS, background: 'xyz' as never, backgroundLevel: 99 })).toMatchObject({ background: 'tecido', backgroundLevel: 2 });
+    expect(mergeVisual({ ...IRIS, background: 'xyz' as never, backgroundLevel: 99 })).toMatchObject({ background: 'tecido', backgroundLevel: 3 });
   });
   it('fundo: não muda o estilo aceso e sobrevive à troca de estilo', () => {
     const neb = { ...IRIS, background: 'nebulosa' as const, backgroundLevel: 0.6 };
