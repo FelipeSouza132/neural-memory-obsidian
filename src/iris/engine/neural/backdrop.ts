@@ -89,13 +89,13 @@ void main(){
   gl_Position = vec4(position.xy, 1.0, 1.0);
 }`;
 const SCREEN_FRAG = /* glsl */ `
-uniform samplerCube uSky; uniform float uTime, uGain;
+uniform samplerCube uSky; uniform float uTime, uGain, uBlur;   // uBlur: níveis de desfoque
 varying vec3 vRay;
 vec3 rotY(vec3 d, float a){ float c = cos(a), s = sin(a); return vec3(c * d.x + s * d.z, d.y, c * d.z - s * d.x); }
 void main(){
   vec3 d = normalize(vRay);
-  vec3 a = textureCube(uSky, rotY(d, uTime * 0.006)).rgb;
-  vec3 b = textureCube(uSky, rotY(vec3(d.x, -d.y, d.z), 2.1 - uTime * 0.010)).rgb;
+  vec3 a = textureLod(uSky, rotY(d, uTime * 0.006), uBlur).rgb;
+  vec3 b = textureLod(uSky, rotY(vec3(d.x, -d.y, d.z), 2.1 - uTime * 0.010), uBlur).rgb;
   a *= a; b *= b;   // guardado em raiz: mais degraus nos tons escuros
   gl_FragColor = vec4((a + b * 0.45) * vec3(0.93, 1.24, 1.05) * uGain, 1.0);   // a composição avermelha os escuros: compensa para âmbar
 }`;
@@ -123,7 +123,7 @@ export class Backdrop {
   private kind: BackdropKind | null = null;
 
   constructor(time: THREE.IUniform) {
-    this.mat = new THREE.ShaderMaterial({ vertexShader: SCREEN_VERT, fragmentShader: SCREEN_FRAG, uniforms: { uSky: { value: null }, uTime: time, uGain: { value: 1 } }, depthTest: false, depthWrite: false });
+    this.mat = new THREE.ShaderMaterial({ vertexShader: SCREEN_VERT, fragmentShader: SCREEN_FRAG, uniforms: { uSky: { value: null }, uTime: time, uGain: { value: 1 }, uBlur: { value: 0 } }, depthTest: false, depthWrite: false });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -10;
