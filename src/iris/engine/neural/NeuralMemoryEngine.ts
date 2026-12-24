@@ -605,7 +605,7 @@ export class NeuralMemoryEngine implements SceneEngine {
     const somaGeo = this.bodyGeometry(n, n > 600 ? 4 : n > 200 ? 6 : 8);
     const occGeo = this.bodyGeometry(n, n > 600 ? 2 : 4); // só faz sombra num passe borrado: dispensa detalhe
     this.disposables.push(somaGeo, occGeo);
-    const somaMat = this.mat(`soma-${tag}`, SH.SOMA_VERT, SH.SOMA_FRAG, { uBlack: { value: 0 } }, { blending: THREE.NormalBlending, depthWrite: true, depthTest: true, defines });
+    const somaMat = this.mat(`soma-${tag}`, SH.SOMA_VERT, SH.SOMA_FRAG, { uBlack: { value: 0 } }, { blending: THREE.NormalBlending, premultipliedAlpha: true, depthWrite: true, depthTest: true, defines });
     this.add(new THREE.Mesh(somaGeo, somaMat), 1, false);
     // gêmeo preto: só existe no passe do bloom, para ocultar filamentos atrás dos corpos
     const occ = new THREE.Mesh(occGeo, this.mat(`sombra-${tag}`, SH.SOMA_VERT, SH.SOMA_FRAG, { uBlack: { value: 1 } }, { transparent: false, blending: THREE.NoBlending, depthWrite: true, defines }));

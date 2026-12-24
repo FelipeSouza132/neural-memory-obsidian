@@ -414,7 +414,7 @@ void main(){
   float alpha = clamp(0.6 + 0.4 * fres, 0.0, 1.0);
   c *= (1.0 - dim * 0.9) * vFog;
   alpha *= 1.0 - dim * 0.6;
-  gl_FragColor = vec4(c, alpha);
+  gl_FragColor = vec4(c * alpha, alpha * (1.0 - dim));   // já multiplicado: o contorno fantasma só soma luz, não escurece o fundo
 }
 `;
 
