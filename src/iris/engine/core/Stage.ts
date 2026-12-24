@@ -13,7 +13,7 @@ void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 /** Downsample 13-tap (Call of Duty: Advanced Warfare). Na primeira etapa usa média de Karis contra fireflies. */
 const DOWN_FRAG = /* glsl */ `
 uniform sampler2D uTex; uniform vec2 uTexel; uniform float uKaris;
-uniform vec2 uThresh; // NM: limiar suave do bloom (limiar, joelho); 0 = sem limiar, como no Íris
+uniform vec2 uThresh; // limiar suave do bloom (limiar, joelho); 0 = sem limiar, como no Íris
 varying vec2 vUv;
 vec3 s(vec2 o){ return texture2D(uTex, vUv + o * uTexel).rgb; }
 float kw(vec3 c){ return 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722))); }
@@ -28,7 +28,7 @@ void main(){
     o = g0*kw(g0)*0.125 + g1*kw(g1)*0.125 + g2*kw(g2)*0.125 + g3*kw(g3)*0.125 + g4*kw(g4)*0.5;
     o /= max(kw(g0)*0.125 + kw(g1)*0.125 + kw(g2)*0.125 + kw(g3)*0.125 + kw(g4)*0.5, 1e-5);
     if (uThresh.x > 0.0) {
-      // NM: o brilho de repouso somado (névoa) fica abaixo do limiar; núcleos e pulsos passam
+      // o brilho de repouso somado (névoa) fica abaixo do limiar; núcleos e pulsos passam
       float br = max(o.r, max(o.g, o.b));
       float sq = clamp(br - uThresh.x + uThresh.y, 0.0, 2.0 * uThresh.y);
       sq = sq * sq / (4.0 * uThresh.y + 1e-5);
@@ -44,7 +44,7 @@ void main(){
 /** Upsample com filtro tenda 3x3, somando o nível correspondente do downsample. */
 const UP_FRAG = /* glsl */ `
 uniform sampler2D uLow; uniform sampler2D uHigh; uniform vec2 uTexel; uniform float uRadius;
-uniform float uLowW, uHighW; // NM: peso de cada nível (raio do bloom); 1 e 1 = Íris
+uniform float uLowW, uHighW; // peso de cada nível (raio do bloom); 1 e 1 = Íris
 varying vec2 vUv;
 vec3 s(vec2 o){ return texture2D(uLow, vUv + o * uTexel * uRadius).rgb; }
 void main(){
@@ -71,7 +71,7 @@ void main(){
   float tm = 1.0 - exp(-l * 1.2);
   col = col / max(l, 1e-4) * tm;
   float hot = smoothstep(0.7, 1.0, tm);
-  col = mix(col, vec3(1.0, 0.8, 0.4) * tm, hot * uWhiteLock); // NM: 0,5 = Íris
+  col = mix(col, vec3(1.0, 0.8, 0.4) * tm, hot * uWhiteLock); // 0,5 = Íris
   // rampa quente: tons escuros viram brasa (laranja-avermelhado), claros viram âmbar e ouro — a paleta nunca sai da família
   float wl = smoothstep(0.02, 0.6, tm);
   col.g *= mix(0.52, 1.0, wl);
@@ -124,18 +124,17 @@ export class Stage {
   private ctx: FrameContext;
   private resizeObs: ResizeObserver;
   private lost = false;
-  floatSimType: THREE.TextureDataType = THREE.FloatType;
   /** deslocamento da imagem (px CSS) para abrir espaço a gavetas e painéis; suavizado a cada quadro */
   private shiftGoal = { x: 0, y: 0 };
   private shift = { x: 0, y: 0 };
   onFrame?: (dt: number) => void;
-  /** NM: teto de quadros por segundo (0 = sem teto) */
+  /** teto de quadros por segundo (0 = sem teto) */
   private maxFpsValue = 30;
   get maxFps(): number { return this.maxFpsValue; }
   set maxFps(v: number) { this.maxFpsValue = v; this.quality.targetFps = v > 0 ? Math.min(60, v) : 60; }
-  /** NM: contexto WebGL recuperado — quem hospeda recria o Stage (no Íris recarregava a página) */
+  /** contexto WebGL recuperado — quem hospeda recria o Stage (no Íris recarregava a página) */
   onContextRestored?: () => void;
-  /** estatísticas do último quadro desenhado (indicadores do Procedural Lab) */
+  /** estatísticas do último quadro desenhado */
   readonly frameStats = { calls: 0, triangles: 0, points: 0 };
   private lastMode: QualityMode | null = null;
 
@@ -168,7 +167,6 @@ export class Stage {
     this.quality.targetFps = this.maxFpsValue;
     this.input = new Input(canvas);
     this.cfg = this.detectTargetConfig();
-    this.detectSimType();
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
@@ -250,10 +248,6 @@ export class Stage {
     ];
     for (const c of ladder) if (this.probe(c.type, c.msaa)) return c;
     return { type: THREE.UnsignedByteType, msaa: 0 };
-  }
-
-  private detectSimType() {
-    this.floatSimType = this.probe(THREE.FloatType, 0) ? THREE.FloatType : THREE.HalfFloatType;
   }
 
   private probe(type: THREE.TextureDataType, samples: number): boolean {
@@ -394,6 +388,26 @@ export class Stage {
     next.activate(this.input);
   }
 
+  /**
+   * Compila os shaders antes do primeiro quadro, sem travar a página: o navegador compila em paralelo e a
+   * promessa só resolve quando tudo está pronto. Cada material é compilado para o alvo em que vai desenhar.
+   */
+  async warm(): Promise<void> {
+    const r = this.renderer;
+    const jobs: Promise<unknown>[] = [];
+    if (this.active) {
+      r.setRenderTarget(this.sceneRT);
+      jobs.push(r.compileAsync(this.active.scene, this.active.camera));
+    }
+    for (const [m, target] of [[this.downMat, this.down[0]], [this.upMat, this.down[0]], [this.compMat, null]] as const) {
+      this.fsMesh.material = m;
+      r.setRenderTarget(target);
+      jobs.push(r.compileAsync(this.fsScene, this.fsCam));
+    }
+    r.setRenderTarget(null);
+    await Promise.all(jobs);
+  }
+
   // ───────────────────────── loop ─────────────────────────
 
   start() {
@@ -405,7 +419,7 @@ export class Stage {
         this.last = now;
         return;
       }
-      // NM: limite de FPS configurável (economia de bateria); 1 ms de folga para o jitter do vsync
+      // limite de FPS configurável (economia de bateria); 1 ms de folga para o jitter do vsync
       if (this.maxFps > 0 && now - this.last < 1000 / this.maxFps - 1) return;
       const dt = Math.min(0.05, Math.max(0.0001, (now - this.last) / 1000));
       this.last = now;
@@ -449,7 +463,7 @@ export class Stage {
     if (this.frameCount > 120) this.quality.sample(dt);
   }
 
-  /** NM: pesos por nível do bloom. Raio 0,75 = todos 1 (Íris); acima alarga o halo, abaixo concentra. Média sempre 1. */
+  /** pesos por nível do bloom. Raio 0,75 = todos 1 (Íris); acima alarga o halo, abaixo concentra. Média sempre 1. */
   private bloomWeights(radius: number, levels: number): number[] {
     const k = (radius - 0.75) / 0.25;
     const w: number[] = [];
@@ -523,7 +537,7 @@ export class Stage {
     u.uScene.value = this.sceneRT.texture;
     u.uBloom.value = bloomTex;
     u.uBloomStrength.value = bloomOn ? 0.62 * strength : 0;
-    // NM: exposição, vinheta e puxada para o ouro vêm dos ajustes (0,9 / 0,55 / 0,5 = Íris)
+    // exposição, vinheta e puxada para o ouro vêm dos ajustes (0,9 / 0,55 / 0,5 = Íris)
     u.uExposure.value = s.neural?.exposure ?? 0.9;
     u.uVignette.value = s.neural?.vignette ?? 0.55;
     u.uWhiteLock.value = s.neural?.whiteLock ?? 0.5;
@@ -547,7 +561,7 @@ export class Stage {
     this.lost = true;
   };
   private onRestored = () => {
-    // NM: dentro do Obsidian não se recarrega a página; a view recria o Stage
+    // dentro do Obsidian não se recarrega a página; a view recria o Stage
     this.onContextRestored?.();
   };
 

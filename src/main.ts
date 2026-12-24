@@ -1,5 +1,8 @@
 import { Notice, Plugin, TFile, type TAbstractFile, type WorkspaceLeaf } from 'obsidian';
-import { computeRelations, type Inferred } from './index/relations';
+import { Calc, CalcClosed } from './calc/Calc';
+import { pack } from './calc/jobs';
+import { hash32 } from './index/text';
+import type { Inferred } from './index/relations';
 import { VaultIndex } from './index/VaultIndex';
 import { toNotes } from './model';
 import type { Note } from './iris/data/notes';
@@ -9,6 +12,7 @@ import { NeuralView, VIEW_TYPE } from './view';
 
 /** O que a view recebe a cada mudança do cofre. */
 export interface Snapshot {
+  /** muda só quando a estrutura muda (notas, links, sugestões); editar texto não refaz a rede */
   version: number;
   notes: Note[];
   inferred: Map<string, Inferred[]>;
@@ -21,12 +25,23 @@ export interface Snapshot {
   stats: { notes: number; confirmed: number; inferred: number; indexMs: number; relMs: number };
 }
 
+/**
+ * Regra de custo: com a rede fechada o plugin não faz nada — não lê notas, não ouve o cofre, não ocupa memória.
+ * O índice acorda quando uma rede aparece na tela (`wake`), confere o cofre contra o cache (só relê o que mudou)
+ * e volta a dormir quando a última rede é fechada (`sleep`).
+ */
 export default class NeuralMemoryPlugin extends Plugin {
   settings!: NeuralMemorySettings;
   index!: VaultIndex;
-  /** quanto a view levou para reconstruir a rede da última vez (ms) */
+  readonly calc = new Calc();
+  /** quanto a view esperou pela rede da última vez (ms) */
   lastRebuildMs = 0;
-  private ready = false;
+  snap: Snapshot | null = null;
+  /** índice carregado e em dia com o cofre */
+  private live = false;
+  private waking: Promise<void> | null = null;
+  private saving: Promise<void> = Promise.resolve();
+  private listening = false;
   private unloaded = false;
   private reindexing = false;
   private resyncTimer: number | null = null;
@@ -35,12 +50,12 @@ export default class NeuralMemoryPlugin extends Plugin {
   private touched = new Set<string>();
   private renamed = new Map<string, string>();
   private removed = new Set<string>();
+  private linksStale = false;
   private flushTimer: number | null = null;
   private saveTimer: number | null = null;
-  private snap: Snapshot | null = null;
   private version = 0;
+  private signature = '';
   private lastIndexMs = 0;
-  private structureStale = true;
 
   async onload() {
     await this.loadSettings();
@@ -62,54 +77,104 @@ export default class NeuralMemoryPlugin extends Plugin {
     });
     this.addCommand({ id: 'reindex', name: 'Reindexar o cofre do zero', callback: () => this.reindexAll() });
     this.addSettingTab(new NeuralMemorySettingTab(this.app, this));
-
-    // os eventos só entram depois do layout pronto: antes disso o Obsidian emite "create" para todo arquivo existente
-    this.app.workspace.onLayoutReady(async () => {
-      if (this.unloaded) return;
-      // eventos primeiro: o que mudar durante a primeira indexação fica na fila e é processado logo depois
-      this.registerEvent(this.app.vault.on('create', (f) => this.onCreate(f)));
-      this.registerEvent(this.app.vault.on('delete', (f) => this.onDelete(f)));
-      this.registerEvent(this.app.vault.on('rename', (f, old) => this.onRename(f, old)));
-      // "changed" chega com o metadataCache já atualizado (melhor que "modify" para tags e links)
-      this.registerEvent(this.app.metadataCache.on('changed', (f) => this.onChanged(f)));
-      const state = await this.index.loadCache();
-      let started = false;
-      const run = async () => {
-        if (started || this.unloaded) return;
-        started = true;
-        try {
-          const rep = await this.index.syncAll();
-          this.lastIndexMs = rep.ms;
-          if (rep.added.length || rep.changed.length || rep.removed.length || state !== 'ok') this.scheduleSave();
-        } catch (e) {
-          console.warn('[Neural Memory] falha na indexação inicial', e);
-        } finally {
-          this.ready = true;
-          this.structureStale = true;
-          this.publish();
-          if (this.dirty.size || this.removed.size) this.schedule();
-        }
-      };
-      // links resolvidos a cada rodada do metadataCache (inclusive depois de renomear)
-      this.registerEvent(this.app.metadataCache.on('resolved', () => {
-        if (!this.ready) return void run();
-        this.index.refreshLinks();
-        this.structureStale = true;
-        this.publish();
-      }));
-      // metadados completos primeiro; se o "resolved" já passou (ou o cofre não tem links), um temporizador garante a partida
-      if (Object.keys(this.app.metadataCache.resolvedLinks).length) await run();
-      else window.setTimeout(() => void run(), 3000);
-    });
   }
 
   onunload() {
     this.unloaded = true;
-    if (this.flushTimer) window.clearTimeout(this.flushTimer);
-    if (this.saveTimer) {
-      window.clearTimeout(this.saveTimer);
-      this.index.saveCache().catch((e) => console.warn('[Neural Memory] cache não gravado', e));
+    this.sleep();
+  }
+
+  // ───────────── acordar e dormir ─────────────
+
+  /** Uma rede apareceu na tela: garante o índice em dia e entrega o snapshot às views. */
+  wake(): Promise<void> {
+    return (this.waking ??= this.doWake().finally(() => { this.waking = null; }));
+  }
+
+  private async doWake() {
+    if (this.live) {
+      if (this.pendingWork()) await this.flush();
+      else if (!this.snap) await this.refresh();
+      return;
     }
+    await this.saving; // o índice pode ter acabado de adormecer: espera o cache terminar de ser gravado
+    this.listen();
+    const state = await this.index.loadCache();
+    await this.metadataReady();
+    if (this.gone()) return;
+    this.live = true;
+    try {
+      const rep = await this.index.syncAll();
+      this.lastIndexMs = rep.ms;
+      if (rep.added.length || rep.changed.length || rep.removed.length || state !== 'ok') this.scheduleSave();
+    } catch (e) {
+      console.warn('[Neural Memory] falha na indexação inicial', e);
+    }
+    if (!this.live) return; // fechada durante a indexação
+    this.born.clear(); // nada de animar o nascimento do cofre inteiro
+    await this.refresh();
+    if (this.pendingWork()) this.schedule();
+  }
+
+  /** A última rede foi fechada: grava o que falta e devolve a memória. */
+  sleep() {
+    this.calc.close();
+    for (const t of [this.flushTimer, this.saveTimer, this.resyncTimer]) if (t) window.clearTimeout(t);
+    if (this.live && (this.saveTimer || this.dirty.size || this.removed.size)) {
+      // só o que já foi indexado vai para o cache; o que estava na fila é relido na próxima abertura (mtime)
+      this.saving = this.index.saveCache().catch((e) => console.warn('[Neural Memory] cache não gravado', e));
+    }
+    this.flushTimer = this.saveTimer = this.resyncTimer = null;
+    this.live = false;
+    this.snap = null;
+    this.signature = '';
+    this.linksStale = false;
+    this.index.records.clear();
+    for (const s of [this.dirty, this.removed, this.born, this.touched, this.renamed]) s.clear();
+  }
+
+  /** ninguém mais espera a rede: plugin desligado ou todas as abas fechadas */
+  private gone() {
+    return this.unloaded || !this.views().length;
+  }
+
+  viewOpened(v: NeuralView) {
+    this.open.add(v);
+  }
+
+  viewClosed(v: NeuralView) {
+    this.open.delete(v);
+    if (!this.open.size) this.sleep();
+  }
+
+  /** Os eventos entram na primeira vez que a rede abre e ficam inertes enquanto ela estiver fechada. */
+  private listen() {
+    if (this.listening) return;
+    this.listening = true;
+    this.registerEvent(this.app.vault.on('create', (f) => this.onCreate(f)));
+    this.registerEvent(this.app.vault.on('delete', (f) => this.onDelete(f)));
+    this.registerEvent(this.app.vault.on('rename', (f, old) => this.onRename(f, old)));
+    // "changed" chega com o metadataCache já atualizado (melhor que "modify" para tags e links)
+    this.registerEvent(this.app.metadataCache.on('changed', (f) => this.onChanged(f)));
+    // links resolvidos a cada rodada do metadataCache (inclusive depois de renomear)
+    this.registerEvent(this.app.metadataCache.on('resolved', () => {
+      this.linksStale = true;
+      this.schedule();
+    }));
+  }
+
+  /** Metadados completos primeiro; se o cofre não tem links, um temporizador garante a partida. */
+  private metadataReady(): Promise<void> {
+    if (Object.keys(this.app.metadataCache.resolvedLinks).length) return Promise.resolve();
+    return new Promise((done) => {
+      const ref = this.app.metadataCache.on('resolved', () => finish());
+      const timer = window.setTimeout(() => finish(), 3000);
+      const finish = () => {
+        window.clearTimeout(timer);
+        this.app.metadataCache.offref(ref);
+        done();
+      };
+    });
   }
 
   // ───────────── eventos do cofre ─────────────
@@ -134,7 +199,7 @@ export default class NeuralMemoryPlugin extends Plugin {
   }
 
   private onRename(f: TAbstractFile, oldPath: string) {
-    if (!(f instanceof TFile) || f.extension !== 'md') return;
+    if (!(f instanceof TFile) || f.extension !== 'md' || !this.live) return;
     const had = this.index.records.has(oldPath);
     const sameName = oldPath.split('/').pop() === f.name;
     this.index.rename(oldPath, f);
@@ -144,6 +209,7 @@ export default class NeuralMemoryPlugin extends Plugin {
     // mover pasta só troca o caminho; reler o arquivo só se o nome mudou ou se ele entrou agora no índice
     if (this.index.includes(f) && (!had || !sameName)) this.markDirty(f.path);
     else if (!this.index.includes(f)) this.removed.add(oldPath);
+    this.linksStale = true;
     this.schedule();
   }
 
@@ -152,25 +218,30 @@ export default class NeuralMemoryPlugin extends Plugin {
     this.schedule();
   }
 
-  /** Agrupa rajadas (salvamento automático, renomear pasta) num único recálculo. */
+  private pendingWork() {
+    return this.dirty.size > 0 || this.removed.size > 0 || this.linksStale;
+  }
+
+  /** Agrupa rajadas (salvamento automático, renomear pasta). Com a aba escondida a fila espera: `wake` a processa. */
   private schedule() {
+    if (!this.live) return;
     if (this.flushTimer) window.clearTimeout(this.flushTimer);
-    // espera proporcional ao custo da última reconstrução: em cofre grande, digitar não trava o Obsidian a cada pausa
-    const wait = Math.min(8000, Math.max(700, this.lastRebuildMs * 4));
     this.flushTimer = window.setTimeout(() => {
+      this.flushTimer = null;
+      if (!this.views().some((v) => v.shown)) return;
       this.flush().catch((e) => console.warn('[Neural Memory] falha ao atualizar', e));
-    }, wait);
+    }, 700);
   }
 
   private async flush() {
-    this.flushTimer = null;
-    if (!this.ready || this.unloaded) return;
+    if (!this.live || this.unloaded) return;
     const t0 = performance.now();
     // a fila é copiada e esvaziada antes de qualquer await: eventos que chegam no meio vão para a próxima rodada
     const removed = [...this.removed];
     const dirty = [...this.dirty];
     this.removed.clear();
     this.dirty.clear();
+    this.linksStale = false;
     for (const p of removed) this.index.remove(p);
     for (const p of dirty) {
       const f = this.app.vault.getAbstractFileByPath(p);
@@ -181,86 +252,86 @@ export default class NeuralMemoryPlugin extends Plugin {
         console.warn(`[Neural Memory] não consegui ler ${p}`, e);
       }
     }
-    if (this.unloaded) return;
-    this.index.refreshLinks();
+    if (!this.live) return;
+    const relinked = this.index.refreshLinks();
+    if (!removed.length && !dirty.length && !relinked) return; // "resolved" sem novidade
     this.lastIndexMs = performance.now() - t0;
-    this.structureStale = true;
     this.scheduleSave();
-    this.publish();
+    await this.refresh();
   }
 
   private scheduleSave() {
     if (this.saveTimer) window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
-      if (this.unloaded) return;
-      this.index.saveCache().catch((e) => console.warn('[Neural Memory] cache não gravado', e));
+      if (this.unloaded || !this.live) return;
+      this.saving = this.index.saveCache().catch((e) => console.warn('[Neural Memory] cache não gravado', e));
     }, 4000);
   }
 
   // ───────────── snapshot para as views ─────────────
 
+  /** redes abertas agora (cada uma se apresenta ao abrir e se despede ao fechar) */
+  private open = new Set<NeuralView>();
+
   private views(): NeuralView[] {
-    return this.app.workspace.getLeavesOfType(VIEW_TYPE).map((l) => l.view).filter((v): v is NeuralView => v instanceof NeuralView);
+    return [...this.open];
   }
 
-  /** Relações só são recalculadas quando há uma view aberta para mostrá-las. */
-  snapshot(): Snapshot | null {
-    if (!this.ready) return null;
-    if (this.structureStale || !this.snap) {
-      const records = [...this.index.records.values()];
-      const rel = this.settings.showInferred
-        ? computeRelations(records, this.settings.relations)
+  /** Recalcula relações (no worker) e avisa as views. A versão só sobe se a estrutura mudou. */
+  private async refresh() {
+    if (!this.live) return;
+    const records = [...this.index.records.values()];
+    let rel;
+    try {
+      rel = this.settings.showInferred
+        ? await this.calc.run('relations', { records: pack(records), options: { ...this.settings.relations } })
         : { inferred: new Map<string, Inferred[]>(), pairs: 0, ms: 0 };
-      const notes = toNotes(records, rel.inferred);
-      let confirmed = 0;
-      const seen = new Set<string>();
-      for (const n of notes) for (const l of n.links) {
-        const k = n.id < l ? `${n.id}\u0000${l}` : `${l}\u0000${n.id}`;
-        if (!seen.has(k)) (seen.add(k), confirmed++);
-      }
-      this.snap = {
-        version: ++this.version,
-        notes,
-        inferred: rel.inferred,
-        born: [...this.born],
-        touched: [...this.touched],
-        renamed: new Map(this.renamed),
-        stats: { notes: notes.length, confirmed, inferred: rel.pairs, indexMs: this.lastIndexMs, relMs: rel.ms },
-      };
-      this.born.clear();
-      this.touched.clear();
-      this.renamed.clear();
-      this.structureStale = false;
+    } catch (e) {
+      if (e instanceof CalcClosed) return;
+      throw e;
     }
-    return this.snap;
-  }
-
-  private publish() {
-    const vs = this.views();
-    if (!vs.length) {
-      // sem interface aberta: só o índice fica em dia; nada de animar nascimentos antigos depois
-      this.born.clear();
-      this.touched.clear();
-      this.renamed.clear();
-      return;
+    if (!this.live || this.unloaded) return;
+    const notes = toNotes(records, rel.inferred);
+    let confirmed = 0;
+    const seen = new Set<string>();
+    for (const n of notes) for (const l of n.links) {
+      const k = n.id < l ? `${n.id}\u0000${l}` : `${l}\u0000${n.id}`;
+      if (!seen.has(k)) (seen.add(k), confirmed++);
     }
-    for (const v of vs) v.onData();
+    // a força das sugestões fica de fora: mudar uma palavra mexe em todas um pouquinho e não pode reorganizar a rede
+    const sig = notes.map((n) => hash32([n.id, n.title, n.tags.join(), n.links.join(), (n.inferredLinks ?? []).map((x) => x.id).sort().join()].join('\u0001'))).join();
+    if (sig !== this.signature) this.version++;
+    this.signature = sig;
+    this.snap = {
+      version: this.version,
+      notes,
+      inferred: rel.inferred,
+      born: [...this.born],
+      touched: [...this.touched],
+      renamed: new Map(this.renamed),
+      stats: { notes: notes.length, confirmed, inferred: rel.pairs, indexMs: this.lastIndexMs, relMs: rel.ms },
+    };
+    this.born.clear();
+    this.touched.clear();
+    this.renamed.clear();
+    for (const v of this.views()) v.onData(this.snap);
   }
 
   /** Mudança de configuração que altera o grafo. Pastas excluídas mudam quais notas entram: confere o cofre de novo. */
   requestRebuild() {
+    if (!this.live) return; // rede fechada: a próxima abertura já usa a configuração nova
     if (this.resyncTimer) window.clearTimeout(this.resyncTimer);
     this.resyncTimer = window.setTimeout(async () => {
-      if (!this.ready || this.unloaded) return;
+      this.resyncTimer = null;
+      if (!this.live || this.unloaded) return;
       try {
         await this.index.syncAll();
         this.scheduleSave();
+        await this.refresh();
       } catch (e) {
         console.warn('[Neural Memory] falha ao reconferir o cofre', e);
       }
-      this.structureStale = true;
-      this.publish();
     }, 600);
   }
 
@@ -269,15 +340,15 @@ export default class NeuralMemoryPlugin extends Plugin {
   }
 
   async reindexAll() {
-    if (this.reindexing || !this.ready) return;
+    if (this.reindexing) return;
+    if (!this.live) return void new Notice('Neural Memory: abra a rede antes de reindexar');
     this.reindexing = true;
     try {
       this.index.records.clear();
       const rep = await this.index.syncAll();
       this.lastIndexMs = rep.ms;
-      this.structureStale = true;
       this.scheduleSave();
-      this.publish();
+      await this.refresh();
       new Notice(`Neural Memory: ${rep.added.length} notas indexadas em ${Math.round(rep.ms)} ms`);
     } finally {
       this.reindexing = false;

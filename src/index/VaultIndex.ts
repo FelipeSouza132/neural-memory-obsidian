@@ -9,6 +9,9 @@ const IGNORED_PROPS = new Set([
 ]);
 
 const CACHE_VERSION = 1;
+/** quanto a indexação pode segurar a janela antes de devolver a vez (ms) */
+const SLICE = 10;
+const breathe = () => new Promise<void>((r) => window.setTimeout(r, 0));
 
 interface CacheFile {
   version: number;
@@ -98,6 +101,7 @@ export class VaultIndex {
     const t0 = performance.now();
     const rep: SyncReport = { added: [], changed: [], removed: [], reused: 0, ms: 0 };
     const live = new Set<string>();
+    let slice = performance.now();
     for (const f of this.files()) {
       live.add(f.path);
       const r = this.records.get(f.path);
@@ -108,6 +112,10 @@ export class VaultIndex {
       try {
         await this.indexFile(f);
         (r ? rep.changed : rep.added).push(f.path);
+        if (performance.now() - slice > SLICE) {
+          await breathe();
+          slice = performance.now();
+        }
       } catch (e) {
         // um arquivo ilegível (ex.: OneDrive ainda baixando) não derruba a indexação; tenta de novo na próxima mudança
         console.warn(`[Neural Memory] não consegui ler ${f.path}`, e);
@@ -137,7 +145,8 @@ export class VaultIndex {
       path: file.path,
       title: file.basename,
       folder: folderOf(file),
-      mtime: file.stat.mtime,
+      // sem metadados ainda (cofre abrindo): fica marcada para reler na próxima conferência
+      mtime: cache ? file.stat.mtime : -1,
       size: file.stat.size,
       tags: tagsOf(cache),
       props: propsOf(cache),
@@ -171,11 +180,17 @@ export class VaultIndex {
     return Object.keys(out).filter((p) => p !== path && p.endsWith('.md'));
   }
 
-  /** Os links de todas as notas vêm do metadataCache em memória, que o Obsidian mantém em dia após renomear. */
-  refreshLinks() {
+  /** Os links de todas as notas vêm do metadataCache em memória, que o Obsidian mantém em dia após renomear. Diz se algo mudou. */
+  refreshLinks(): boolean {
     const rl = this.app.metadataCache.resolvedLinks;
-    if (!rl || Object.keys(rl).length === 0) return; // ainda não resolvido: fica o que veio do cache
-    for (const r of this.records.values()) r.links = this.linksOf(r.path).filter((p) => this.records.has(p));
+    if (!rl || Object.keys(rl).length === 0) return false; // ainda não resolvido: fica o que veio do cache
+    let changed = false;
+    for (const r of this.records.values()) {
+      const links = this.linksOf(r.path).filter((p) => this.records.has(p));
+      if (links.length !== r.links.length || links.some((p, i) => p !== r.links[i])) changed = true;
+      r.links = links;
+    }
+    return changed;
   }
 }
 

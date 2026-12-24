@@ -5,32 +5,8 @@ export const LAYER_BLOOM = 1;
 /** Oclusores (pretos) existem só no passe do bloom, para esconder filamentos atrás dos corpos. */
 export const LAYER_OCCLUDER = 2;
 
-/** Parâmetros da esfera que o Procedural Lab controla (todos multiplicadores, salvo indicação). */
-export interface SphereSettings {
-  /** quantidade de partículas (absoluta) */
-  particles: number;
-  size: number;
-  rotation: number;
-  glow: number;
-  bloom: number;
-  noise: number;
-  deformation: number;
-  pulse: number;
-  repulsion: number;
-  dispersion: number;
-  reconstruction: number;
-  rings: number;
-  zoom: number;
-  /** campo de visão vertical em graus */
-  fov: number;
-}
-
-/** Parâmetros da rede neural que o Procedural Lab controla. */
+/** Parâmetros da rede neural que o painel controla. */
 export interface NeuralSettings {
-  /** quantidade de neurônios (absoluta) — reconstrói */
-  neurons: number;
-  /** densidade relativa de conexões — reconstrói */
-  connections: number;
   thickness: number;
   filamentGlow: number;
   nucleus: number;
@@ -46,7 +22,7 @@ export interface NeuralSettings {
   zoom: number;
   bloom: number;
   fov: number;
-  // NM: ajustes do painel do Neural Memory (ver src/visual.ts para faixas e padrões)
+  // ajustes do painel (ver src/visual.ts para faixas e padrões)
   minGap: number;
   separation: number;
   spread: number;
@@ -63,6 +39,7 @@ export interface NeuralSettings {
   dendrites: number;
   dendriteLength: number;
   morphology: number;
+  organic: boolean;
   roughness: number;
   depthFocus: number;
   bloomRadius: number;
@@ -78,17 +55,10 @@ export type QualityMode = 'auto' | 'ultra' | 'high' | 'medium' | 'low';
 
 /** O que os motores leem a cada quadro. */
 export interface EngineSettings {
-  sphere: SphereSettings;
   neural: NeuralSettings;
   /** intensidade global das animações (0‥2) */
   animation: number;
   quality: QualityMode;
-}
-
-/** Estatísticas que cada motor informa ao Lab. */
-export interface EngineStat {
-  label: string;
-  value: number;
 }
 
 export interface QualityTier {
@@ -100,8 +70,6 @@ export interface QualityTier {
   bloomMips: number;
   /** resolução do passe de bloom relativa ao buffer principal */
   bloomScale: number;
-  /** multiplicador efetivo da contagem de partículas da esfera */
-  particleScale: number;
   /** 0‥1: detalhe da rede (segmentos de tubo, dendritos) */
   neuralDetail: number;
 }
@@ -140,8 +108,6 @@ export interface SceneEngine {
   resize(width: number, height: number): void;
   setQuality(q: QualityTier): void;
   activate(input: import('./Input').Input): void;
-  /** contagem de objetos para o indicador do Lab */
-  stats(): EngineStat[];
   deactivate(): void;
   dispose(): void;
 }

@@ -1,4 +1,4 @@
-// NM: no Íris este arquivo também tem o cofre sintético; o plugin só precisa do tipo.
+// Contrato entre o índice do cofre e o motor 3D.
 import type { VaultId } from '../design/DesignSystem';
 
 export interface InferredLink {
@@ -21,8 +21,8 @@ export interface Note {
   centrality?: number;
   frontmatter?: Record<string, unknown>;
   veiledStub?: boolean;
-  /** NM: contagem de palavras (o plugin não guarda o corpo da nota) */
+  /** contagem de palavras (o plugin não guarda o corpo da nota) */
   wordCount?: number;
-  /** NM: relações inferidas (tags, propriedades, contexto, semântica) — nunca viram link no arquivo */
+  /** relações inferidas (tags, propriedades, contexto, semântica) — nunca viram link no arquivo */
   inferredLinks?: InferredLink[];
 }

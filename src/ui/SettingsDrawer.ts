@@ -1,5 +1,6 @@
 // Gaveta "Ajustes da rede": painel à direita dentro da própria view. Lê e escreve settings.visual no lugar (o dono do
 // objeto é o plugin); quem aplica a mudança no motor é o callback change(), sempre depois de cada alteração.
+import { setIcon } from 'obsidian';
 import type { NeuralMemorySettings, QualityChoice } from '../settings';
 import { FIELDS, IRIS, PRESETS, matchPreset, type FieldSpec, type VisualKey } from '../visual';
 
@@ -23,8 +24,8 @@ const QUALITY: { id: QualityChoice; label: string }[] = [
   { id: 'low', label: 'Baixa' },
 ];
 /** Diâmetro do knob em px: o mesmo número aparece no CSS (.nm-drawer-range) e na conta do tick e do preenchimento. */
-const KNOB = 12;
-const SAVED = '✓ salvo neste cofre';
+const KNOB = 14;
+const SAVED = 'Salvo neste cofre';
 
 let seq = 0;
 
@@ -115,14 +116,9 @@ export class SettingsDrawer {
 
     // cabeçalho fixo
     const head = this.panel.createDiv({ cls: 'nm-drawer-head' });
-    const titles = head.createDiv();
-    titles.createDiv({ cls: 'nm-eyebrow', text: 'Neural Memory' });
-    titles.createEl('h2', { cls: 'nm-drawer-title', text: 'Ajustes da rede', attr: { id: `${this.uid}-title` } });
-    this.closeBtn = head.createEl('button', {
-      cls: 'nm-drawer-close',
-      text: 'fechar ✕',
-      attr: { type: 'button', 'aria-label': 'Fechar ajustes' },
-    });
+    head.createEl('h2', { cls: 'nm-drawer-title', text: 'Ajustes', attr: { id: `${this.uid}-title` } });
+    this.closeBtn = head.createEl('button', { cls: 'nm-icon-btn', attr: { type: 'button', 'aria-label': 'Fechar ajustes' } });
+    setIcon(this.closeBtn, 'x');
 
     // corpo rolável
     const body = this.panel.createDiv({ cls: 'nm-drawer-body' });
@@ -134,7 +130,7 @@ export class SettingsDrawer {
     // rodapé fixo
     const foot = this.panel.createDiv({ cls: 'nm-drawer-foot' });
     this.statusEl = foot.createSpan({ cls: 'nm-drawer-status', text: SAVED, attr: { 'aria-live': 'polite' } });
-    this.resetBtn = foot.createEl('button', { cls: 'nm-drawer-reset', text: 'restaurar padrão', attr: { type: 'button' } });
+    this.resetBtn = foot.createEl('button', { cls: 'nm-drawer-reset', text: 'Restaurar padrão', attr: { type: 'button' } });
 
     // a gaveta fica sobre a tela 3D: roda do mouse e toque não chegam à câmera, e o teclado não dispara atalhos da view
     this.on(this.panel, 'wheel', (e) => e.stopPropagation());
@@ -203,11 +199,11 @@ export class SettingsDrawer {
   // ---- construção ----
 
   private buildPresets(body: HTMLElement): void {
-    body.createDiv({ cls: 'nm-eyebrow nm-drawer-lead', text: 'Estilo pronto' });
-    const row = body.createDiv({ cls: 'nm-drawer-chips', attr: { role: 'group', 'aria-label': 'Estilo pronto' } });
+    body.createDiv({ cls: 'nm-drawer-label', text: 'Estilo' });
+    const row = body.createDiv({ cls: 'nm-choices', attr: { role: 'group', 'aria-label': 'Estilo' } });
     for (const p of PRESETS) {
       const el = row.createEl('button', {
-        cls: 'nm-chip nm-drawer-chip',
+        cls: 'nm-choice',
         text: p.label,
         attr: { type: 'button', 'aria-pressed': 'false' },
       });
@@ -215,14 +211,13 @@ export class SettingsDrawer {
       this.presetBtns.push({ id: p.id, el });
     }
     // "Meu": estado sem nome, acende quando os valores não batem com nenhum estilo pronto
-    this.mineEl = row.createEl('span', { cls: 'nm-chip nm-drawer-chip nm-drawer-mine', text: 'Meu' });
+    this.mineEl = row.createEl('span', { cls: 'nm-choice nm-drawer-mine', text: 'Meu' });
   }
 
   private buildGroup(body: HTMLElement, group: Group): void {
     const fields = FIELDS.filter((f) => f.group === group);
     if (fields.length === 0) return;
-    const reorganizes = fields.some((f) => f.apply === 'layout' || f.apply === 'tissue');
-    this.section(body, group, reorganizes ? 'reorganiza a rede' : 'ao vivo');
+    body = this.section(body, group, group === GROUPS[0]);
     for (const f of fields) {
       if (f.min === undefined) this.buildSwitch(body, f);
       else this.buildRange(body, f);
@@ -230,16 +225,17 @@ export class SettingsDrawer {
   }
 
   private buildConnections(body: HTMLElement): void {
-    this.section(body, 'Conexões', '');
+    body = this.section(body, 'Sugestões');
     const id = `${this.uid}-showInferred`;
-    const row = body.createDiv({
-      cls: 'nm-drawer-row is-switch',
-      attr: { title: 'Confirmadas são os links que você escreveu. Inferidas são sugestões do plugin.' },
-    });
-    row.createEl('label', { cls: 'nm-drawer-label', text: 'Mostrar ligações inferidas', attr: { for: id } });
+    const row = body.createDiv({ cls: 'nm-drawer-row is-switch' });
+    row.createEl('label', { cls: 'nm-drawer-label', text: 'Mostrar sugestões', attr: { for: id } });
     this.inferredEl = row.createEl('button', {
       cls: 'nm-drawer-switch',
       attr: { id, type: 'button', role: 'switch', 'aria-checked': 'false' },
+    });
+    body.createDiv({
+      cls: 'nm-drawer-note',
+      text: 'Linha cheia: links que você escreveu. Linha tracejada: ligações sugeridas pelo plugin, que nunca são gravadas nas notas.',
     });
     this.on(this.inferredEl, 'click', () => {
       const s = this.opts.get();
@@ -250,11 +246,11 @@ export class SettingsDrawer {
   }
 
   private buildPerformance(body: HTMLElement): void {
-    this.section(body, 'Desempenho', '');
+    body = this.section(body, 'Desempenho');
 
     const id = `${this.uid}-fps`;
     const row = body.createDiv({ cls: 'nm-drawer-row' });
-    row.createEl('label', { cls: 'nm-drawer-label', text: 'FPS máximo', attr: { for: id } });
+    row.createEl('label', { cls: 'nm-drawer-label', text: 'Limite de quadros', attr: { for: id } });
     const track = row.createDiv({ cls: 'nm-drawer-track' });
     this.fpsInput = track.createEl('input', {
       cls: 'nm-drawer-range',
@@ -277,10 +273,10 @@ export class SettingsDrawer {
       attr: { title: 'Automática: baixa sozinha quando os quadros atrasam.' },
     });
     field.createDiv({ cls: 'nm-drawer-label', text: 'Qualidade' });
-    const chips = field.createDiv({ cls: 'nm-drawer-chips', attr: { role: 'group', 'aria-label': 'Qualidade' } });
+    const chips = field.createDiv({ cls: 'nm-choices', attr: { role: 'group', 'aria-label': 'Qualidade' } });
     for (const q of QUALITY) {
       const el = chips.createEl('button', {
-        cls: 'nm-chip nm-drawer-chip',
+        cls: 'nm-choice',
         text: q.label,
         attr: { type: 'button', 'aria-pressed': 'false' },
       });
@@ -293,10 +289,14 @@ export class SettingsDrawer {
     }
   }
 
-  private section(body: HTMLElement, title: string, hint: string): void {
-    const sec = body.createDiv({ cls: 'nm-drawer-sec' });
-    sec.createDiv({ cls: 'nm-eyebrow', text: title });
-    sec.createSpan({ cls: 'nm-drawer-hint', text: hint });
+  /** Grupo que abre e fecha; devolve onde colocar os controles. */
+  private section(body: HTMLElement, title: string, open = false): HTMLElement {
+    const sec = body.createEl('details', { cls: 'nm-drawer-sec' });
+    sec.open = open;
+    const head = sec.createEl('summary', { cls: 'nm-drawer-sec-title' });
+    head.createSpan({ text: title });
+    setIcon(head.createSpan({ cls: 'nm-drawer-chevron' }), 'chevron-down');
+    return sec.createDiv({ cls: 'nm-drawer-sec-body' });
   }
 
   private buildRange(body: HTMLElement, f: FieldSpec): void {
@@ -464,7 +464,7 @@ export class SettingsDrawer {
   private paintStatus(): void {
     if (this.destroyed) return;
     const error = this.failed && this.pending === 0;
-    this.statusEl.setText(this.pending > 0 ? 'salvando…' : error ? 'não foi salvo' : SAVED);
+    this.statusEl.setText(this.pending > 0 ? 'Salvando…' : error ? 'Não foi salvo' : SAVED);
     this.statusEl.toggleClass('is-error', error);
   }
 

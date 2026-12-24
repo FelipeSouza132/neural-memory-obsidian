@@ -1,10 +1,10 @@
 import type { QualityTier } from './types';
 
 export const TIERS: QualityTier[] = [
-  { level: 0, name: 'Ultra', dprCap: 2, msaa: 4, bloomMips: 5, bloomScale: 0.5, particleScale: 1, neuralDetail: 1 },
-  { level: 1, name: 'Alta', dprCap: 1.75, msaa: 4, bloomMips: 5, bloomScale: 0.5, particleScale: 1, neuralDetail: 0.85 },
-  { level: 2, name: 'Média', dprCap: 1.35, msaa: 2, bloomMips: 4, bloomScale: 0.4, particleScale: 0.7, neuralDetail: 0.65 },
-  { level: 3, name: 'Baixa', dprCap: 1, msaa: 0, bloomMips: 3, bloomScale: 0.33, particleScale: 0.45, neuralDetail: 0.45 },
+  { level: 0, name: 'Ultra', dprCap: 2, msaa: 4, bloomMips: 5, bloomScale: 0.5, neuralDetail: 1 },
+  { level: 1, name: 'Alta', dprCap: 1.75, msaa: 4, bloomMips: 5, bloomScale: 0.5, neuralDetail: 0.85 },
+  { level: 2, name: 'Média', dprCap: 1.35, msaa: 2, bloomMips: 4, bloomScale: 0.4, neuralDetail: 0.65 },
+  { level: 3, name: 'Baixa', dprCap: 1, msaa: 0, bloomMips: 3, bloomScale: 0.33, neuralDetail: 0.45 },
 ];
 
 /**
@@ -23,7 +23,7 @@ export class QualityManager {
   private clock = 0;
   private lastUpgrade = -999;
   onChange?: (tier: QualityTier) => void;
-  /** NM: quadros por segundo pedidos; os limiares de subir/descer qualidade são relativos a ele */
+  /** quadros por segundo pedidos; os limiares de subir/descer qualidade são relativos a ele */
   targetFps = 60;
 
   constructor(startLevel: number) {
@@ -55,7 +55,7 @@ export class QualityManager {
     this.acc = 0;
     this.frames = 0;
     if (!this.auto || this.sinceChange < 2.5) return;
-    // NM: no Íris os limiares eram fixos (42 e 57 fps); aqui seguem o teto de FPS
+    // no Íris os limiares eram fixos (42 e 57 fps); aqui seguem o teto de FPS
     const slow = 1 / (this.targetFps * 0.7);
     const fast = 1 / (this.targetFps * 0.95);
     if (avg > slow && this.level < TIERS.length - 1) {

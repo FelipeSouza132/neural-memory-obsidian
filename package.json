@@ -1,8 +1,8 @@
 {
   "name": "neural-memory",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
-  "description": "Explore your vault as a living 3D neural network with confirmed links, local TF-IDF inferred connections, and 39 real-time visual controls. Local, offline, and read-only.",
+  "description": "Explore your vault as a living 3D neural network with confirmed links, local TF-IDF inferred connections, and live visual controls. Local, offline, and read-only.",
   "main": "main.js",
   "license": "MIT",
   "scripts": {

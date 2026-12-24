@@ -127,18 +127,18 @@ export interface LayoutOptions {
   clustering?: number;
   /** multiplicador da repulsão entre neurônios (Procedural Lab) */
   repulsion?: number;
-  /** NM: separação entre comunidades (1 = Íris: âncoras por cofre % 3, sem força extra) */
+  /** separação entre comunidades (1 = Íris: âncoras por cofre % 3, sem força extra) */
   separation?: number;
-  /** NM: comunidade de cada neurônio (ver `communities`); só vale com separação > 1 */
+  /** comunidade de cada neurônio (ver `communities`); só vale com separação > 1 */
   community?: Int32Array;
-  /** NM: distância mínima entre corpos, em múltiplos da soma dos raios (0 = Íris) */
+  /** distância mínima entre corpos, em múltiplos da soma dos raios (0 = Íris) */
   minGap?: number;
-  /** NM: raio de cada corpo já na escala final (para a distância mínima) */
+  /** raio de cada corpo já na escala final (para a distância mínima) */
   radii?: Float32Array;
 }
 
 /**
- * NM: comunidade de cada nota pela pasta: o prefixo mais curto cujo grupo não passa de ~30% da rede
+ * comunidade de cada nota pela pasta: o prefixo mais curto cujo grupo não passa de ~30% da rede
  * ("wiki" grande vira "wiki/projetos", "wiki/sistemas"…). Notas na raiz formam um grupo.
  */
 export function communities(g: GraphData): Int32Array {
@@ -164,7 +164,7 @@ export function communities(g: GraphData): Int32Array {
 }
 
 /**
- * NM: passe de distância mínima (já na escala final): empurra pares de corpos mais próximos que
+ * passe de distância mínima (já na escala final): empurra pares de corpos mais próximos que
  * `gap × (1,15 × soma dos raios + 0,12)`. Poucos passes, O(n²) com rejeição barata — só na reconstrução.
  */
 function enforceGap(pos: Float32Array, n: number, radii: Float32Array, gap: number) {
@@ -220,7 +220,7 @@ export function forceLayout(g: GraphData, opts: LayoutOptions = {}): { pos: Floa
     [1.05, -0.2, 0.55],
     [0.05, 0.25, -1.1],
   ].map((a) => a.map((v) => v * 3.2));
-  // NM: com separação > 1 as âncoras seguem as pastas, no lugar de `cofre % 3`: cada pasta de topo ganha um ponto
+  // com separação > 1 as âncoras seguem as pastas, no lugar de `cofre % 3`: cada pasta de topo ganha um ponto
   // numa esfera de Fibonacci (maiores primeiro) e as comunidades dela ficam em volta desse ponto
   const sep = Math.max(1, opts.separation ?? 1);
   const comm = sep > 1 && opts.community && opts.community.length === n ? opts.community : null;
@@ -275,7 +275,7 @@ export function forceLayout(g: GraphData, opts: LayoutOptions = {}): { pos: Floa
   const folderCen = folderCount > 0 ? new Float32Array(folderCount * 3) : null;
   const folderCnt = folderCount > 0 ? new Int32Array(folderCount) : null;
 
-  // NM: grau por neurônio — num cofre real, índices e logs ligam quase tudo e puxariam a rede para um só nó
+  // grau por neurônio — num cofre real, índices e logs ligam quase tudo e puxariam a rede para um só nó
   const degL = new Float32Array(n);
   for (const e of g.edges) if (!e.latent) (degL[e.a]++, degL[e.b]++);
   const commCen = new Float32Array(C * 3);
@@ -284,7 +284,7 @@ export function forceLayout(g: GraphData, opts: LayoutOptions = {}): { pos: Floa
   const commF = new Float32Array(C * 3);
   const gCen = [0, 0, 0];
   const kComm = 0.02 * (opts.clustering ?? 1);
-  // NM: folga entre comunidades vizinhas, em múltiplos da soma dos raios (contato, não repulsão de longo alcance)
+  // folga entre comunidades vizinhas, em múltiplos da soma dos raios (contato, não repulsão de longo alcance)
   const gapK = 1 + 2.6 * (sep - 1);
   for (let it = 0; it < iterations; it++) {
     const temp = 0.55 * Math.pow(1 - it / iterations, 1.4) + 0.012;
@@ -333,7 +333,7 @@ export function forceLayout(g: GraphData, opts: LayoutOptions = {}): { pos: Floa
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-5;
       const rest = L * (1.25 - 0.45 * Math.min(g.importance[e.a], g.importance[e.b]) - 0.15 * (e.w - 1));
       let f = (kSpring * (d - rest)) * (0.7 + 0.5 * e.w);
-      // NM: mola enfraquece em hubs (grau alto) e nas relações inferidas, que não devem deformar a estrutura escrita
+      // mola enfraquece em hubs (grau alto) e nas relações inferidas, que não devem deformar a estrutura escrita
       f *= Math.min(1, Math.sqrt(6 / Math.max(degL[e.a], degL[e.b], 1))) * (e.inferred ? 0.5 : 1);
       const fx = (dx / d) * f, fy = (dy / d) * f, fz = (dz / d) * f;
       force[e.a * 3] += fx; force[e.a * 3 + 1] += fy; force[e.a * 3 + 2] += fz;
@@ -372,7 +372,7 @@ export function forceLayout(g: GraphData, opts: LayoutOptions = {}): { pos: Floa
       }
     }
     if (comm) {
-      // NM: centróide de cada comunidade, coesão interna e repulsão entre comunidades (move o grupo inteiro)
+      // centróide de cada comunidade, coesão interna e repulsão entre comunidades (move o grupo inteiro)
       commCen.fill(0);
       commCnt.fill(0);
       commF.fill(0);

@@ -1,33 +1,39 @@
 import { ItemView, Notice, TFile, setIcon, type WorkspaceLeaf } from 'obsidian';
-import { Stage } from './iris/engine/core/Stage';
-import type { EngineSettings, NeuralSettings, SphereSettings } from './iris/engine/core/types';
-import { NeuralMemoryEngine, type LabelPoint } from './iris/engine/neural/NeuralMemoryEngine';
+import { CalcClosed } from './calc/Calc';
+import type { Stage } from './iris/engine/core/Stage';
+import type { EngineSettings, NeuralSettings } from './iris/engine/core/types';
+import type { LabelPoint, NeuralMemoryEngine } from './iris/engine/neural/NeuralMemoryEngine';
 import type { Note } from './iris/data/notes';
 import type NeuralMemoryPlugin from './main';
 import type { Snapshot } from './main';
 import { fold } from './index/text';
+import { vaults } from './iris/design/DesignSystem';
 import { applyLevel, type VisualSettings } from './visual';
 import { SettingsDrawer } from './ui/SettingsDrawer';
 
 export const VIEW_TYPE = 'neural-memory-view';
 
-/** Ajustes do painel → parâmetros do motor. `neurons`/`connections` não valem no modo de notas reais. */
+/** Ajustes do painel → parâmetros do motor. */
 function toNeural(v: VisualSettings): NeuralSettings {
   const { ambient: _a, inferredDim: _d, motion: _m, ...rest } = v;
-  return { neurons: 130, connections: 1, ...rest };
+  return rest;
 }
-// a esfera não é desenhada aqui; o contrato do Stage pede os campos
-const SPHERE: SphereSettings = {
-  particles: 0, size: 1, rotation: 1, glow: 1, bloom: 1, noise: 1, deformation: 1, pulse: 1,
-  repulsion: 1, dispersion: 1, reconstruction: 1, rings: 1, zoom: 1, fov: 50,
-};
 const QUALITY_LEVEL = { auto: 2, ultra: 0, high: 1, medium: 2, low: 3 } as const;
 const MAX_LABELS = 14;
+/** largura da gaveta de ajustes (a mesma do CSS): a rede desliza metade disso para continuar à vista */
+const DRAWER_W = 340;
+
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
 
 export class NeuralView extends ItemView {
   private stage: Stage | null = null;
   private engine: NeuralMemoryEngine | null = null;
   private notes: Note[] = [];
+  private snap: Snapshot | null = null;
+  /** a aba está visível agora? (o plugin só trabalha para quem está à vista) */
+  shown = false;
+  private closed = false;
+  private starting: Promise<void> | null = null;
   private version = -1;
   private engineSettings!: EngineSettings;
   private root!: HTMLElement;
@@ -36,12 +42,11 @@ export class NeuralView extends ItemView {
   private labels: HTMLElement[] = [];
   private card!: HTMLElement;
   private statsEl!: HTMLElement;
-  private clusterEl!: HTMLElement;
-  private chipsEl!: HTMLElement;
+  private navEl!: HTMLElement;
   private drawer: SettingsDrawer | null = null;
   private visualApplied: VisualSettings | null = null;
   private rebuildTimer = 0;
-  /** título exibido: nomes repetidos em pastas diferentes ganham a pasta ("log · notes") */
+  /** título exibido: nomes repetidos em pastas diferentes ganham a pasta ("log (notes)") */
   private display = new Map<string, string>();
   private resultsEl!: HTMLElement;
   private searchEl!: HTMLInputElement;
@@ -61,6 +66,7 @@ export class NeuralView extends ItemView {
   getIcon() { return 'brain-circuit'; }
 
   async onOpen() {
+    this.plugin.viewOpened(this);
     this.contentEl.empty();
     this.contentEl.addClass('nm-host');
     this.root = this.contentEl.createDiv({ cls: 'nm-root' });
@@ -68,14 +74,16 @@ export class NeuralView extends ItemView {
     this.labelLayer = this.root.createDiv({ cls: 'nm-labels' });
     for (let i = 0; i < MAX_LABELS; i++) this.labels.push(this.labelLayer.createDiv({ cls: 'nm-label' }));
     this.buildHud();
-    this.startStage();
+    this.setEmpty('Abrindo a rede…');
     // render só com a aba visível; o Stage também pausa quando o Obsidian é minimizado
     this.registerInterval(window.setInterval(() => this.checkVisible(), 400));
     // atalhos: valem com o foco em qualquer lugar da rede (o canvas não segura foco), nunca em campos de texto
     this.root.tabIndex = -1;
     this.registerDomEvent(this.canvas, 'pointerdown', () => this.root.focus({ preventScroll: true }));
     this.registerDomEvent(this.root, 'keydown', (e) => this.onKey(e));
-    this.onData();
+    // aba restaurada na abertura do Obsidian: a rede espera a janela ficar pronta e ociosa, para não atrasar ninguém
+    if (this.app.workspace.layoutReady) this.checkVisible();
+    else this.app.workspace.onLayoutReady(() => window.requestIdleCallback(() => this.checkVisible(), { timeout: 1500 }));
   }
 
   /** Mede quadros reais e tempo de JavaScript por quadro (somente em memória, sem gravar arquivos). */
@@ -105,7 +113,11 @@ export class NeuralView extends ItemView {
   }
 
   async onClose() {
+    this.closed = true;
+    this.shown = false;
+    window.clearTimeout(this.rebuildTimer);
     this.disposeStage();
+    this.plugin.viewClosed(this);
     this.contentEl.empty();
   }
 
@@ -115,26 +127,47 @@ export class NeuralView extends ItemView {
 
   // ───────────── motor ─────────────
 
-  private startStage() {
+  /** Primeira vez à vista: carrega o motor 3D e acorda o índice em paralelo. */
+  private start(): Promise<void> {
+    return (this.starting ??= (async () => {
+      const engine = import('./iris/engine');
+      await this.plugin.wake();
+      // a rede anterior pode ter sido fechada no meio do preparo: aí o índice precisa acordar de novo
+      if (!this.plugin.snap && !this.closed) await this.plugin.wake();
+      const mod = await engine;
+      const snap = this.plugin.snap;
+      if (this.closed || !snap) return;
+      this.startStage(mod);
+      await this.applyData(snap);
+    })().catch((e) => this.fail(e)));
+  }
+
+  private fail(e: unknown) {
+    if (e instanceof CalcClosed || this.closed) return;
+    console.error('[Neural Memory] a rede não abriu', e);
+    this.setEmpty('Não consegui montar a rede. Feche e abra esta aba para tentar de novo.');
+  }
+
+  private startStage({ Stage, NeuralMemoryEngine }: typeof import('./iris/engine')) {
     const s = this.plugin.settings;
-    this.engineSettings = { sphere: SPHERE, neural: toNeural(s.visual), animation: this.motion(s.visual), quality: s.quality };
+    this.engineSettings = { neural: toNeural(s.visual), animation: this.motion(s.visual), quality: s.quality };
     const stage = new Stage(this.canvas, () => this.engineSettings, QUALITY_LEVEL[s.quality]);
     stage.maxFps = s.maxFps;
     stage.onContextRestored = () => {
       this.disposeStage();
-      this.startStage();
+      this.startStage({ Stage, NeuralMemoryEngine });
       this.version = -1;
-      this.onData();
+      if (this.plugin.snap) void this.applyData(this.plugin.snap);
     };
-    const engine = new NeuralMemoryEngine(stage.bloomPass, () => this.notes);
-    engine.setExactMode(true);
+    const engine = new NeuralMemoryEngine(stage.bloomPass, (input) => this.plugin.calc.run('network', input));
     engine.setReducedMotion(this.reduced);
     engine.ambient = s.visual.ambient;
     engine.inferredDim = s.visual.inferredDim;
     this.visualApplied = { ...s.visual };
     engine.onCluster = () => this.renderCluster();
+    engine.onLoaded = () => this.runSearch();
     stage.register(engine);
-    stage.setEngine('memory', true);
+    stage.setEngine('memory');
     // clique do usuário (e não seleção programática) é o que abre a nota
     const input = stage.input;
     const tap = input.onTap;
@@ -146,11 +179,11 @@ export class NeuralView extends ItemView {
       if (i !== null) void this.openNote(i, true);
     };
     engine.onSelect = (i) => this.onSelect(i);
-    engine.onHover = (i) => { this.canvas.style.cursor = i === null ? 'grab' : 'pointer'; };
+    engine.onHover = (i) => { this.canvas.toggleClass('is-over', i !== null); };
     stage.onFrame = () => this.updateLabels();
+    if (this.drawer?.isOpen) stage.setViewShift(-DRAWER_W / 2, 0, true);
     this.stage = stage;
     this.engine = engine;
-    stage.start();
   }
 
   private disposeStage() {
@@ -160,15 +193,22 @@ export class NeuralView extends ItemView {
   }
 
   private checkVisible() {
-    if (!this.stage) return;
+    if (this.closed) return;
     const shown = this.containerEl.isShown() && this.root.offsetWidth > 0 && !document.hidden;
-    // oculta: o laço de quadros para de vez (nem requestAnimationFrame fica pedindo)
-    if (shown && this.stage.paused) {
-      this.stage.paused = false;
-      this.stage.start();
-      if (this.stale) this.onData();
+    if (shown === this.shown) return;
+    this.shown = shown;
+    const st = this.stage;
+    if (!shown) {
+      // oculta: o laço de quadros para de vez (nem requestAnimationFrame fica pedindo)
+      if (st) { st.paused = true; st.stop(); }
+      return;
     }
-    else if (!shown && !this.stage.paused) { this.stage.paused = true; this.stage.stop(); }
+    if (!this.starting) return void this.start();
+    if (!st) return;
+    st.paused = false;
+    if (this.version !== -1) st.start();
+    // o que mudou enquanto a aba estava escondida entra agora
+    this.plugin.wake().then(() => this.plugin.snap && this.onData(this.plugin.snap)).catch((e) => this.fail(e));
   }
 
   private motion(v: VisualSettings) {
@@ -196,72 +236,69 @@ export class NeuralView extends ItemView {
     e.inferredDim = v.inferredDim;
     const level = applyLevel(prev, v);
     this.visualApplied = { ...v };
-    if (level === 'live' || !e.count) return;
+    if (level === 'live' || (!e.count && !e.busy)) return;
     window.clearTimeout(this.rebuildTimer);
-    this.rebuildTimer = window.setTimeout(() => {
-      if (!this.engine || this.stage?.paused) { this.stale = true; this.version = -2; return; }
-      const t0 = performance.now();
-      this.engine.reloadNotes(this.engineSettings.neural, { preserveCamera: true });
+    this.rebuildTimer = window.setTimeout(() => void this.build({}), 450);
+  }
+
+  /** Pede ao motor uma rede com as notas e os ajustes atuais; a anterior continua viva na tela até a nova chegar. */
+  private async build(extra: { bornIds?: string[]; pulseIds?: string[]; renamed?: Map<string, string> }) {
+    const e = this.engine;
+    if (!e) return;
+    const t0 = performance.now();
+    try {
+      await e.load({ notes: this.notes, settings: this.engineSettings.neural, ...extra });
       this.plugin.lastRebuildMs = performance.now() - t0;
-      this.renderCluster();
-    }, 450);
+    } catch (err) {
+      this.fail(err);
+    }
   }
 
   openDrawer() {
     this.drawer?.open();
   }
 
-  /** Dados novos do índice: reconstrói a rede preservando câmera e seleção, com nascimento e impulso. */
-  onData() {
-    // aba oculta: não reconstrói agora (custa CPU à toa); reconstrói quando voltar a aparecer
-    if (this.stage?.paused && this.version !== -1) {
-      this.stale = true;
+  /** Dados novos do índice (chamado pelo plugin). */
+  onData(snap: Snapshot) {
+    if (this.stage) void this.applyData(snap);
+  }
+
+  /** Estrutura nova: refaz a rede preservando câmera e seleção. Só texto editado: um impulso na nota. */
+  private async applyData(snap: Snapshot) {
+    const e = this.engine;
+    if (!e || snap === this.snap && this.version === snap.version) return;
+    this.snap = snap;
+    this.renderStats();
+    if (snap.version === this.version) {
+      e.pulseIds(snap.touched);
       return;
     }
-    this.stale = false;
-    const snap = this.plugin.snapshot();
-    if (!snap || !this.engine) {
-      this.setEmpty(snap ? '' : 'indexando o cofre…');
-      return;
-    }
-    if (snap.version === this.version) return;
     const first = this.version === -1;
     this.version = snap.version;
     this.notes = snap.notes;
-    this.snap = snap;
-    const sel = this.engine.selected !== null && this.engine.count ? this.engine.noteAt(this.engine.selected).id : null;
-    const selId = sel ? snap.renamed.get(sel) ?? sel : null;
-    // a compensação de densidade mora no motor (densityComp); aqui só os nomes repetidos
     this.computeDisplay(snap.notes);
-    const t0 = performance.now();
-    if (first) this.engine.rebuild(this.engineSettings.neural);
-    else this.engine.reloadNotes(this.engineSettings.neural, { preserveCamera: true, newlyBornIds: snap.born, pulseIds: snap.touched, selectedId: selId });
-    this.plugin.lastRebuildMs = performance.now() - t0;
-    this.setEmpty(snap.notes.length ? '' : 'nenhuma nota Markdown neste cofre');
-    this.renderStats();
-    this.renderCluster();
-    if (selId) this.onSelect(this.engine.indexOf(selId));
-    this.runSearch();
+    await this.build({ bornIds: snap.born, pulseIds: snap.touched, renamed: snap.renamed });
+    if (this.closed || this.engine !== e) return;
+    this.setEmpty(snap.notes.length ? '' : 'Este cofre ainda não tem notas em Markdown.');
+    if (!first) return;
+    await this.stage?.warm();
+    if (this.closed || !this.stage || this.stage.paused) return;
+    if (this.shown) this.stage.start();
   }
-
-  private snap: Snapshot | null = null;
-  private stale = false;
 
   // ───────────── interface ─────────────
 
   private buildHud() {
     const top = this.root.createDiv({ cls: 'nm-top' });
-    const head = top.createDiv({ cls: 'nm-head' });
-    head.createDiv({ cls: 'nm-eyebrow', text: 'Neural Memory' });
-    this.statsEl = head.createDiv({ cls: 'nm-stats' });
+    this.statsEl = top.createDiv({ cls: 'nm-stats' });
 
     const search = top.createDiv({ cls: 'nm-search' });
     const box = search.createDiv({ cls: 'nm-search-box' });
-    this.searchEl = box.createEl('input', { type: 'search', placeholder: 'pesquisar memória…', attr: { 'aria-label': 'Pesquisar memória' } });
+    setIcon(box.createSpan({ cls: 'nm-icon' }), 'search');
+    this.searchEl = box.createEl('input', { type: 'search', placeholder: 'Buscar nota', attr: { 'aria-label': 'Buscar nota' } });
     this.resultsEl = search.createDiv({ cls: 'nm-results' });
-    const gear = top.createEl('button', { cls: 'nm-chip nm-gear', attr: { 'aria-label': 'Ajustes da rede', 'aria-expanded': 'false' } });
-    setIcon(gear.createSpan({ cls: 'nm-gear-icon' }), 'sliders-horizontal');
-    gear.createSpan({ text: 'Ajustes' });
+    const gear = top.createEl('button', { cls: 'nm-icon-btn nm-gear', attr: { type: 'button', 'aria-label': 'Ajustes da rede', 'aria-expanded': 'false' } });
+    setIcon(gear, 'sliders-horizontal');
     this.registerDomEvent(gear, 'click', () => this.drawer?.toggle());
     this.registerDomEvent(this.searchEl, 'input', () => this.runSearch());
     this.registerDomEvent(this.searchEl, 'keydown', (e) => {
@@ -274,23 +311,21 @@ export class NeuralView extends ItemView {
       }
     });
 
-    const bottom = this.root.createDiv({ cls: 'nm-bottom' });
-    const nav = bottom.createDiv({ cls: 'nm-clusters', attr: { role: 'navigation', 'aria-label': 'Agrupamentos' } });
-    nav.createDiv({ cls: 'nm-eyebrow', text: 'Agrupamentos' });
-    this.chipsEl = nav.createDiv({ cls: 'nm-cluster-row' });
-    this.clusterEl = nav.createDiv({ cls: 'nm-hint', attr: { 'aria-live': 'polite' } });
-    // um só ouvinte para os chips, que são refeitos a cada mudança de agrupamentos
-    this.registerDomEvent(this.chipsEl, 'click', (ev) => {
+    this.navEl = this.root.createDiv({ cls: 'nm-nav', attr: { role: 'navigation', 'aria-label': 'Grupos de notas' } });
+    // um só ouvinte para os nomes, que são refeitos a cada mudança de grupos
+    this.registerDomEvent(this.navEl, 'click', (ev) => {
       const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-cluster]');
       if (!b || !this.engine) return;
       const c = Number(b.dataset.cluster);
       if (c < 0) this.engine.overview();
       else this.engine.goToCluster(c);
     });
-
-    const legend = bottom.createDiv({ cls: 'nm-legend' });
-    legend.createDiv({ cls: 'nm-leg nm-leg-confirmed', text: 'confirmada · link escrito' });
-    legend.createDiv({ cls: 'nm-leg nm-leg-inferred', text: 'inferida · sugestão' });
+    // fila única: a roda do mouse corre os grupos de lado
+    this.registerDomEvent(this.navEl, 'wheel', (ev) => {
+      if (this.navEl.scrollWidth <= this.navEl.clientWidth || !ev.deltaY) return;
+      ev.preventDefault();
+      this.navEl.scrollLeft += ev.deltaY;
+    }, { passive: false });
 
     this.card = this.root.createDiv({ cls: 'nm-card' });
     this.emptyEl = this.root.createDiv({ cls: 'nm-empty' });
@@ -305,6 +340,7 @@ export class NeuralView extends ItemView {
       onToggle: (open) => {
         gear.setAttr('aria-expanded', String(open));
         this.root.toggleClass('nm-drawer-open', open);
+        this.stage?.setViewShift(open ? -DRAWER_W / 2 : 0, 0);
       },
     });
     this.register(() => this.drawer?.destroy());
@@ -318,33 +354,38 @@ export class NeuralView extends ItemView {
   private renderStats() {
     const st = this.snap?.stats;
     if (!st) return;
-    this.statsEl.setText(`${st.notes} neurônios · ${st.confirmed} confirmadas · ${st.inferred} inferidas`);
+    const parts = [plural(st.notes, 'nota', 'notas'), plural(st.confirmed, 'link', 'links')];
+    if (st.inferred) parts.push(plural(st.inferred, 'sugestão', 'sugestões'));
+    this.statsEl.setText(parts.join(', '));
   }
 
-  /** Chips: visão geral + um por agrupamento; o corrente fica aceso. Refeito só quando a lista ou o corrente mudam. */
+  /** Visão geral + um nome por grupo, na cor dos neurônios dele. Refeito só quando a lista ou o corrente mudam. */
   private renderCluster() {
     const e = this.engine;
-    if (!e || !this.chipsEl) return;
+    if (!e || !this.navEl) return;
     const list = e.clusterList();
     const cur = e.currentCluster?.index ?? -1;
-    const sig = `${cur}|${list.map((c) => `${c.index}:${c.label}:${c.size}`).join(',')}`;
-    if (this.chipsEl.dataset.sig === sig) return;
-    this.chipsEl.dataset.sig = sig;
-    this.chipsEl.empty();
-    const home = this.chipsEl.createEl('button', { cls: `nm-chip nm-pill nm-home${cur < 0 ? ' is-on' : ''}`, attr: { 'data-cluster': '-1', 'aria-pressed': String(cur < 0) } });
-    home.createSpan({ cls: 'nm-dot' });
-    home.appendText('Visão geral');
+    const sig = `${cur}|${list.map((c) => `${c.index}:${c.label}:${c.size}:${c.vault}`).join(',')}`;
+    if (this.navEl.dataset.sig === sig) return;
+    this.navEl.dataset.sig = sig;
+    this.navEl.empty();
+    const item = (index: number, hint: string) => {
+      const b = this.navEl.createEl('button', { cls: 'nm-group', attr: { type: 'button', 'data-cluster': String(index), 'aria-pressed': String(index === cur), 'aria-label': hint, 'data-tooltip-position': 'top' } });
+      b.toggleClass('is-on', index === cur);
+      return b;
+    };
+    item(-1, 'Ver a rede inteira (Esc)').setText('Visão geral');
     // rótulos repetidos ("wiki", "wiki") ganham número
     const seen = new Map<string, number>();
     for (const c of list) {
       const k = (seen.get(c.label) ?? 0) + 1;
       seen.set(c.label, k);
       const name = k > 1 ? `${c.label} ${k}` : c.label;
-      const b = this.chipsEl.createEl('button', { cls: `nm-chip nm-pill${c.index === cur ? ' is-on' : ''}`, attr: { 'data-cluster': String(c.index), 'aria-pressed': String(c.index === cur), title: `${name}: ${c.size} notas` } });
+      const b = item(c.index, plural(c.size, 'nota', 'notas'));
+      b.createSpan({ cls: 'nm-group-dot' }).style.setProperty('--nm-dot', vaults[c.vault].color);
       b.appendText(name);
-      b.createSpan({ cls: 'nm-count', text: String(c.size) });
     }
-    this.clusterEl.setText(cur < 0 ? 'clique para voar · Esc volta à visão geral · [ ] anterior / próximo' : `${e.currentCluster?.label} · ${e.currentCluster?.size} notas · Esc volta à visão geral`);
+    this.navEl.querySelector('.is-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   private onKey(e: KeyboardEvent) {
@@ -369,7 +410,7 @@ export class NeuralView extends ItemView {
     for (const n of notes) {
       if ((count.get(n.title) ?? 0) < 2) continue;
       const top = (n.folder ?? '').split('/')[0] || 'raiz';
-      this.display.set(n.id, `${n.title} · ${top}`);
+      this.display.set(n.id, `${n.title} (${top})`);
     }
   }
 
@@ -406,41 +447,42 @@ export class NeuralView extends ItemView {
         this.userPick = false;
       });
     }
-    if (!hits.length) this.resultsEl.createDiv({ cls: 'nm-result nm-muted', text: 'nada encontrado' });
+    if (!hits.length) this.resultsEl.createDiv({ cls: 'nm-result nm-muted', text: 'Nenhuma nota com esse nome' });
   }
 
   private onSelect(i: number | null) {
-    this.card.empty();
     this.card.toggleClass('is-on', i !== null);
-    if (i === null || !this.engine) return;
+    if (i === null || !this.engine) return; // o conteúdo antigo fica até a saída terminar de animar
+    this.card.empty();
     const e = this.engine;
     const n = e.noteAt(i);
-    this.card.createDiv({ cls: 'nm-eyebrow', text: n.folder ?? 'raiz do cofre' });
-    this.card.createDiv({ cls: 'nm-card-title', text: n.title });
-    if (n.tags.length) this.card.createDiv({ cls: 'nm-card-tags', text: n.tags.map((t) => `#${t}`).join('  ') });
+    const head = this.card.createDiv({ cls: 'nm-card-head' });
+    head.createDiv({ cls: 'nm-card-title', text: n.title });
+    const close = head.createEl('button', { cls: 'nm-icon-btn', attr: { type: 'button', 'aria-label': 'Fechar' } });
+    setIcon(close, 'x');
+    close.addEventListener('click', () => e.select(null));
+    const where = [n.folder ?? 'Raiz do cofre', ...n.tags.map((t) => `#${t}`)];
+    this.card.createDiv({ cls: 'nm-card-meta', text: where.join('  ') });
+    const open = this.card.createEl('button', { cls: 'nm-open', text: 'Abrir nota', attr: { type: 'button' } });
+    open.addEventListener('click', () => void this.openNote(i, true));
     const nb = e.neighbors(i);
-    const conf = nb.filter((j) => !e.isInferred(i, j));
-    const inf = nb.filter((j) => e.isInferred(i, j));
     const reasons = new Map((this.snap?.inferred.get(n.id) ?? []).map((x) => [x.id, x]));
     const list = (title: string, items: number[], inferred: boolean) => {
       if (!items.length) return;
       const box = this.card.createDiv({ cls: 'nm-rel' });
-      box.createDiv({ cls: 'nm-eyebrow', text: `${title} · ${items.length}` });
+      box.createDiv({ cls: `nm-rel-title${inferred ? ' is-inferred' : ''}`, text: title });
       for (const j of items.slice(0, 12)) {
         const m = e.noteAt(j);
-        const row = box.createDiv({ cls: `nm-rel-item ${inferred ? 'is-inferred' : ''}`, text: m.title });
-        const why = reasons.get(m.id);
-        if (inferred && why) row.createSpan({ cls: 'nm-why', text: why.reasons.map((r) => r.label).join(' · ') || `força ${why.w}` });
-        row.addEventListener('click', () => { this.userPick = true; e.select(j, { fly: true }); this.userPick = false; });
+        const row = box.createEl('button', { cls: 'nm-rel-item', attr: { type: 'button' } });
+        row.createSpan({ text: this.titleOf(m) });
+        const why = inferred ? reasons.get(m.id) : undefined;
+        if (why?.reasons.length) row.createSpan({ cls: 'nm-why', text: why.reasons.map((r) => r.label).join(', ') });
+        row.addEventListener('click', () => { this.userPick = true; e.select(j); this.userPick = false; });
       }
+      if (items.length > 12) box.createDiv({ cls: 'nm-why', text: `e mais ${items.length - 12}` });
     };
-    list('Conexões confirmadas', conf, false);
-    list('Conexões inferidas', inf, true);
-    const act = this.card.createDiv({ cls: 'nm-actions' });
-    const open = act.createEl('button', { cls: 'nm-chip is-strong', text: 'abrir nota' });
-    open.addEventListener('click', () => void this.openNote(i, true));
-    const close = act.createEl('button', { cls: 'nm-chip', text: 'fechar' });
-    close.addEventListener('click', () => e.select(null));
+    list('Links da nota', nb.filter((j) => !e.isInferred(i, j)), false);
+    list('Sugestões', nb.filter((j) => e.isInferred(i, j)), true);
     if (this.userPick && this.plugin.settings.openOnSelect) void this.openNote(i, false);
   }
 
@@ -463,13 +505,12 @@ export class NeuralView extends ItemView {
     const e = this.engine;
     if (!e || !e.count || (this.frame++ & 1)) return;
     const want: number[] = [];
-    const push = (i: number | null) => { if (i !== null && !want.includes(i) && !e.isVeiled(i) && e.isBorn(i) && want.length < MAX_LABELS) want.push(i); };
+    const push = (i: number | null) => { if (i !== null && !want.includes(i) && e.isBorn(i) && want.length < MAX_LABELS) want.push(i); };
     push(e.hovered);
     push(e.selected);
     if (e.selected !== null) for (const j of e.neighbors(e.selected)) push(j);
     else {
-      const hubs = [...e.graph.importance.keys()].sort((a, b) => e.graph.importance[b] - e.graph.importance[a]);
-      for (const i of hubs.slice(0, 5)) push(i);
+      for (const i of e.topNeurons) push(i);
     }
     const placed: { x: number; y: number; w: number }[] = [];
     for (let k = 0; k < MAX_LABELS; k++) {

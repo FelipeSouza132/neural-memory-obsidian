@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Explore your Obsidian vault as a living 3D neural network.</strong><br>
-  Confirmed links, explainable local inferred connections, cluster navigation and live visual controls.<br>
+  Your links, explainable local suggestions, cluster navigation and live visual controls.<br>
   100% local, offline and strictly read-only.
 </p>
 
@@ -28,17 +28,19 @@
 
 | | |
 | --- | --- |
-| **Living 3D neural graph** | Amber-glowing WebGL network with ambient synaptic pulses and deterministic cluster layouts. |
-| **Confirmed links** | Wikilinks, markdown links and frontmatter property links (e.g. `sources:`). |
-| **Inferred connections** | Subtle dashed suggestions with transparent reasons: rare shared tags, shared frontmatter properties, co-citations and local TF-IDF text similarity. Never written to your notes. |
+| **Living 3D neural graph** | Amber-glowing WebGL network with organic cell bodies, branching dendrites, ambient synaptic pulses and deterministic cluster layouts. |
+| **Your links** | Solid lines: wikilinks, markdown links and frontmatter property links (e.g. `sources:`). |
+| **Suggestions** | Dashed lines with transparent reasons: rare shared tags, shared frontmatter properties, co-citations and local TF-IDF text similarity. Never written to your notes. |
 | **Live visual controls** | Tune space, links, pulses, neurons, camera and light from the in-view panel, or pick a preset: **Íris**, **Original** (v0.1 look), **Calmo**, **Vivo** and **Bateria**. Saved per vault in `data.json`. |
-| **Cluster navigation** | Fly between clusters with the bottom chips or `[` / `]`, and return to the overview in one keypress. |
+| **Cluster navigation** | Fly between clusters by name along the bottom edge or with `[` / `]`, and return to the overview in one keypress. |
 | **Incremental indexing** | Only re-reads notes whose `mtime` or size changed since the last scan. |
+| **No startup cost** | With the network closed the plugin reads nothing and keeps nothing in memory. When a network tab is restored, it waits until Obsidian is ready and idle. |
+| **Never blocks the window** | Text similarity, layout and geometry are computed in a background worker. |
 | **Zero-CPU idle** | When the tab is hidden or Obsidian is minimized, the render loop stops completely. |
 
 <p align="center">
-  <img src="docs/screenshots/settings.png" alt="The Ajustes panel: presets and live sliders for space, links and pulses" width="900">
-  <br><sub>The <b>Ajustes</b> panel with a custom style. Demo vault with sample notes.</sub>
+  <img src="docs/screenshots/settings.png" alt="The Ajustes panel: presets and collapsible groups of live controls" width="900">
+  <br><sub>The <b>Ajustes</b> (<i>settings</i>) panel. Demo vault with sample notes.</sub>
 </p>
 
 ## Installation
@@ -65,8 +67,8 @@
 | Open a note | Single-click a neuron (opens alongside, the 3D view stays visible) |
 | Focus and open | Double-click a neuron |
 | Search | Search box at the top right; `Enter` jumps to the top match |
-| Visual controls and presets | **Ajustes** (*settings*) button next to the search box |
-| Switch clusters | Cluster chips at the bottom, or `[` and `]` |
+| Visual controls and presets | Sliders icon next to the search box |
+| Switch clusters | Cluster names at the bottom, or `[` and `]` |
 | Back to overview / clear selection | `Esc` or `H` |
 
 Other commands: **Reindexar o cofre do zero** (*reindex the vault from scratch*) and **Medir desempenho** (*20 s performance measurement, with the network open*).
@@ -76,14 +78,15 @@ Other commands: **Reindexar o cofre do zero** (*reindex the vault from scratch*)
 In **Settings → Neural Memory**:
 
 - **Performance**: FPS cap (15 to 60, default 30) and render quality (auto, ultra, high, medium, low; auto steps down by itself when frames lag).
-- **Connections**: show inferred connections, minimum inference strength, inferred connections per note, and each signal on its own: tags, properties, context (co-citations) and text similarity.
+- **Suggestions**: show them or not, how strict they are, how many per note, and each signal on its own: tags, properties, context (co-citations) and text similarity.
 - **Notes**: open the note on selection, and excluded folders (one per line; Obsidian's own excluded files are skipped too).
 
 ### Scale and limits
 
-- **Small to medium vaults (~50–250 notes):** ~0.6 s rebuild, ~45 MB memory.
-- **Larger vaults (~1,000 notes):** ~3 s layout and geometry rebuild, ~400+ MB memory. Use **excluded folders** and the **Bateria** preset for very large vaults.
-- **Lexical, not semantic:** inferred text links use local TF-IDF (shared vocabulary), not remote embeddings. Fast and private, but it matches shared terms rather than synonyms.
+- **Small to medium vaults (~50–250 notes):** the network is computed in ~0.1 to 0.6 s, with ~10 MB of JavaScript memory.
+- **Larger vaults (~1,000 notes):** ~2 s in the background, with ~25 MB. The window stays responsive meanwhile. Use **excluded folders** and the **Bateria** preset for very large vaults.
+- Editing text never rebuilds the network; only new, removed, renamed or relinked notes do.
+- **Lexical, not semantic:** text suggestions use local TF-IDF (shared vocabulary), not remote embeddings. Fast and private, but it matches shared terms rather than synonyms.
 
 ## Privacy
 

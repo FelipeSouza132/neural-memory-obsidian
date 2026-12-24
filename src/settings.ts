@@ -59,21 +59,21 @@ export class NeuralMemorySettingTab extends PluginSettingTab {
       );
     new Setting(containerEl)
       .setName('Aparência da rede')
-      .setDesc('Distâncias, ligações, pulsos, neurônios, câmera e luz ficam no botão "Ajustes", dentro da própria rede.')
+      .setDesc('Distâncias, ligações, pulsos, neurônios, câmera e luz ficam no botão de ajustes, no alto da própria rede.')
       .addButton((b) => b.setButtonText('Abrir a rede').onClick(() => void this.plugin.activateView(true)));
 
-    new Setting(containerEl).setName('Conexões').setHeading();
+    new Setting(containerEl).setName('Sugestões').setHeading();
     new Setting(containerEl)
-      .setName('Mostrar conexões inferidas')
-      .setDesc('Confirmadas são os links que você escreveu. Inferidas são sugestões do plugin e nunca são gravadas nas notas.')
+      .setName('Mostrar sugestões')
+      .setDesc('Além dos links que você escreveu, a rede mostra ligações sugeridas pelo plugin. Elas nunca são gravadas nas notas.')
       .addToggle((t) => t.setValue(s.showInferred).onChange(async (v) => { s.showInferred = v; await save(true); }));
     new Setting(containerEl)
-      .setName('Força mínima da inferência')
-      .setDesc('Mais alto: menos conexões inferidas, mais seguras.')
+      .setName('Rigor das sugestões')
+      .setDesc('Mais alto: menos sugestões, mais certeiras.')
       .addSlider((sl) => sl.setLimits(0.2, 0.8, 0.02).setValue(s.relations.threshold).setDynamicTooltip()
         .onChange(async (v) => { s.relations.threshold = v; await save(true); }));
     new Setting(containerEl)
-      .setName('Inferidas por nota')
+      .setName('Sugestões por nota')
       .addSlider((sl) => sl.setLimits(1, 8, 1).setValue(s.relations.perNote).setDynamicTooltip()
         .onChange(async (v) => { s.relations.perNote = v; await save(true); }));
     const toggle = (name: string, key: 'useTags' | 'useProps' | 'useContext' | 'useSemantic', desc: string) =>

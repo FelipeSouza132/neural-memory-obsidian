@@ -37,6 +37,7 @@ export interface VisualSettings {
   dendrites: number;
   dendriteLength: number;
   morphology: number;
+  organic: boolean;
   roughness: number;
   // câmera e luz
   rotation: number;
@@ -81,8 +82,8 @@ export const FIELDS: FieldSpec[] = [
   { key: 'bundling', label: 'Feixes entre grupos', group: 'Ligações', apply: 'tissue', min: 0, max: 1, step: 0.05, unit: '%' },
   { key: 'twigs', label: 'Ramos laterais', group: 'Ligações', apply: 'tissue', min: 0, max: 2, step: 0.05, unit: 'x' },
   { key: 'densityComp', label: 'Compensar regiões densas', group: 'Ligações', apply: 'live', min: 0, max: 1, step: 0.05, unit: '%' },
-  { key: 'inferredDim', label: 'Esmaecer inferidas', group: 'Ligações', apply: 'live', min: 0, max: 0.95, step: 0.05, unit: '%' },
-  { key: 'inferredDash', label: 'Inferidas tracejadas', group: 'Ligações', apply: 'live' },
+  { key: 'inferredDim', label: 'Esmaecer sugestões', group: 'Ligações', apply: 'live', min: 0, max: 0.95, step: 0.05, unit: '%' },
+  { key: 'inferredDash', label: 'Sugestões tracejadas', group: 'Ligações', apply: 'live' },
 
   { key: 'pulseSpeed', label: 'Velocidade', group: 'Pulsos', apply: 'live', min: 0.2, max: 3, step: 0.05, unit: 'x' },
   { key: 'frequency', label: 'Frequência', group: 'Pulsos', apply: 'live', min: 0, max: 3, step: 0.05, unit: 'x' },
@@ -99,7 +100,8 @@ export const FIELDS: FieldSpec[] = [
   { key: 'nucleus', label: 'Núcleo', group: 'Neurônios', apply: 'live', min: 0, max: 2.5, step: 0.05, unit: 'x' },
   { key: 'dendrites', label: 'Dendritos', group: 'Neurônios', apply: 'tissue', min: 0, max: 2, step: 0.05, unit: 'x' },
   { key: 'dendriteLength', label: 'Comprimento dos dendritos', group: 'Neurônios', apply: 'tissue', min: 0.4, max: 1.6, step: 0.05, unit: 'x' },
-  { key: 'morphology', label: 'Variação de forma', group: 'Neurônios', apply: 'live', min: 0, max: 1, step: 0.05, unit: '%' },
+  { key: 'organic', label: 'Corpos orgânicos', group: 'Neurônios', apply: 'tissue', hint: 'corpo liso, dendritos ramificados e fibras que nascem dele; desligado, o desenho da 0.2' },
+  { key: 'morphology', label: 'Variação de forma', group: 'Neurônios', apply: 'tissue', min: 0, max: 1, step: 0.05, unit: '%' },
   { key: 'roughness', label: 'Rugosidade', group: 'Neurônios', apply: 'live', min: 0, max: 2, step: 0.05, unit: 'x' },
 
   { key: 'rotation', label: 'Rotação automática', group: 'Câmera e luz', apply: 'live', min: 0, max: 3, step: 0.05, unit: 'x' },
@@ -120,19 +122,19 @@ export const IRIS: VisualSettings = {
   repulsion: 1, minGap: 1, separation: 1.3, clustering: 1, spread: 1,
   thickness: 1, filamentGlow: 1, curvature: 0.5, bundling: 0.35, twigs: 1, densityComp: 1, inferredDim: 0.5, inferredDash: true,
   pulseSpeed: 1, frequency: 1, tail: 1, propagation: 1, pulseGlow: 1, pulseSize: 1, comet: 1, maxFanout: 4, ambient: true,
-  neuronSize: 1, sizeContrast: 1, nucleus: 1, dendrites: 1, dendriteLength: 0.8, morphology: 0.6, roughness: 1,
+  neuronSize: 1, sizeContrast: 1, nucleus: 1, dendrites: 1, dendriteLength: 0.8, organic: true, morphology: 0.6, roughness: 1,
   rotation: 1, fov: 50, zoom: 1, motion: 1, depthFocus: 0.4, bloom: 1, bloomRadius: 0.75, bloomThreshold: 0.15, exposure: 0.9, whiteLock: 0.25, vignette: 0.55,
 };
 
 /**
- * Original: reproduz a versão 0.1 (o motor da Íris como veio). Com estes valores cada melhoria nova fica desligada.
- * O motor garante essa equivalência: densityComp 0 volta à compensação global antiga, bundling/morphology/depthFocus 0 desligam,
+ * Original: o desenho da versão 0.1. Com estes valores cada melhoria posterior fica desligada.
+ * densityComp 0 volta à compensação global antiga, bundling/morphology/depthFocus 0 desligam,
  * maxFanout 12 é "sem limite" para cofres reais, bloomThreshold 0 e whiteLock 0.5 são o pós-processamento de antes.
  */
 export const ORIGINAL: VisualSettings = {
   ...IRIS,
   minGap: 0, separation: 1, curvature: 0.5, bundling: 0, densityComp: 0, inferredDash: false, comet: 0, maxFanout: 12,
-  dendriteLength: 1, morphology: 0, depthFocus: 0, bloomRadius: 0.75, bloomThreshold: 0, whiteLock: 0.5,
+  dendriteLength: 1, organic: false, morphology: 0, depthFocus: 0, bloomRadius: 0.75, bloomThreshold: 0, whiteLock: 0.5,
 };
 
 export const PRESETS: { id: string; label: string; values: VisualSettings }[] = [
@@ -154,6 +156,8 @@ export function mergeVisual(saved: Partial<VisualSettings> | undefined): VisualS
       (out as unknown as Record<string, unknown>)[f.key] = Math.min(f.max!, Math.max(f.min, v));
     }
   }
+  // quem escolheu "Original" antes de existirem os corpos orgânicos continua com o desenho original
+  if (saved.organic === undefined && matchPreset({ ...out, organic: false }) === 'original') out.organic = false;
   return out;
 }
 

@@ -55,7 +55,7 @@ export class SignalPropagationEngine {
   speed = 1;
   /** comprimento das caudas (Procedural Lab) */
   tailScale = 1;
-  /** NM: no máximo quantos vizinhos cada disparo acende (Infinity = sem limite, como no Íris) */
+  /** no máximo quantos vizinhos cada disparo acende (Infinity = sem limite, como no Íris) */
   maxFanout = Infinity;
   /** filtro opcional (modo Focus): só neurônios permitidos participam */
   allowed: ((i: number) => boolean) | null = null;
@@ -140,7 +140,7 @@ export class SignalPropagationEngine {
     const order = nb.map((_, i) => i);
     const limit = this.maxFanout;
     if (nb.length > limit) {
-      // NM: com teto, os vizinhos são sorteados sem reposição com peso pela força da relação (Efraimidis–Spirakis)
+      // com teto, os vizinhos são sorteados sem reposição com peso pela força da relação (Efraimidis–Spirakis)
       const key = new Float32Array(nb.length);
       for (let i = 0; i < nb.length; i++) key[i] = Math.pow(Math.max(this.rng.next(), 1e-6), 1 / Math.max(0.2, this.g.edges[nb[i].edge].w));
       order.sort((a, b) => key[b] - key[a]);
