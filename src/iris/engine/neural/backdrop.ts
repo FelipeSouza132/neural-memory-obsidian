@@ -8,12 +8,10 @@ import { NOISE_GLSL } from '../shaders/chunks';
  */
 export type BackdropKind = 'tecido' | 'nebulosa';
 
-/** Lado de cada face. O fundo é visto desfocado, então mais que isso não apareceria. */
-const SIZE = 512;
+/** Lado de cada face. Pequeno de propósito: ampliado na tela, já sai desfocado, sem custo por quadro. */
+const SIZE = 340;
 /** Brilho de cada desenho com a intensidade em 100%: apagado o bastante para os neurônios ficarem na frente. */
 const GAIN: Record<BackdropKind, number> = { tecido: 0.58, nebulosa: 0.5 };
-/** Desfoque, em níveis de mip. */
-const BLUR: Record<BackdropKind, number> = { tecido: 0.6, nebulosa: 0.5 };
 
 const COMMON = /* glsl */ `
 precision highp float;
@@ -74,23 +72,26 @@ const BOX_VERT = /* glsl */ `
 varying vec3 vDir;
 void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
+// as duas voltas do cubo são giradas nos cantos da tela, não em cada ponto dela
 const SCREEN_VERT = /* glsl */ `
-varying vec3 vRay;
+uniform float uTime;
+varying vec3 vA, vB;
+vec3 rotY(vec3 d, float a){ float c = cos(a), s = sin(a); return vec3(c * d.x + s * d.z, d.y, c * d.z - s * d.x); }
 void main(){
   vec4 v = inverse(projectionMatrix) * vec4(position.xy, 1.0, 1.0);
-  vRay = transpose(mat3(viewMatrix)) * (v.xyz / v.w);
+  vec3 d = transpose(mat3(viewMatrix)) * (v.xyz / v.w);
+  vA = rotY(d, uTime * 0.006);
+  vB = rotY(vec3(d.x, -d.y, d.z), 2.1 - uTime * 0.010);
   gl_Position = vec4(position.xy, 1.0, 1.0);
 }`;
 const SCREEN_FRAG = /* glsl */ `
-uniform samplerCube uSky; uniform float uTime, uGain, uBlur;   // uBlur: níveis de desfoque
-varying vec3 vRay;
-vec3 rotY(vec3 d, float a){ float c = cos(a), s = sin(a); return vec3(c * d.x + s * d.z, d.y, c * d.z - s * d.x); }
+uniform samplerCube uSky; uniform float uGain;
+varying vec3 vA, vB;
 void main(){
-  vec3 d = normalize(vRay);
-  vec3 a = textureLod(uSky, rotY(d, uTime * 0.006), uBlur).rgb;
-  vec3 b = textureLod(uSky, rotY(vec3(d.x, -d.y, d.z), 2.1 - uTime * 0.010), uBlur).rgb;
-  a *= a; b *= b;   // guardado em raiz: mais degraus nos tons escuros
-  gl_FragColor = vec4((a + b * 0.45) * vec3(0.93, 1.24, 1.05) * uGain, 1.0);   // a composição avermelha os escuros: compensa para âmbar
+  vec3 a = textureCube(uSky, vA).rgb;
+  vec3 b = textureCube(uSky, vB).rgb;
+  // guardado em raiz (mais degraus nos tons escuros); a cor compensa a composição, que avermelha os escuros
+  gl_FragColor = vec4((a * a + b * b * 0.45) * vec3(0.93, 1.24, 1.05) * uGain, 1.0);
 }`;
 
 const STAR_VERT = /* glsl */ `
@@ -133,7 +134,7 @@ export class Backdrop {
     this.sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
       vertexShader: SCREEN_VERT,
       fragmentShader: SCREEN_FRAG,
-      uniforms: { uSky: { value: null }, uTime: time, uGain: { value: 0 }, uBlur: { value: 0 } },
+      uniforms: { uSky: { value: null }, uTime: time, uGain: { value: 0 } },
       depthTest: false,
       depthWrite: false,
     }));
@@ -188,7 +189,6 @@ export class Backdrop {
         this.release(p, true);
         this.shown = { kind: p.kind, rt: p.rt };
         this.sky.material.uniforms.uSky.value = p.rt.texture;
-        this.sky.material.uniforms.uBlur.value = BLUR[p.kind];
       }
     }
     const gain = this.shown ? GAIN[this.shown.kind] * level * this.fade : 0;
@@ -222,7 +222,6 @@ export class Backdrop {
       // enquanto o driver compila, desenhar esperaria por ele: tenta de novo no próximo quadro
       const { currentProgram } = renderer.properties.get(p.box.material) as { currentProgram?: { isReady(): boolean } };
       if (!currentProgram || currentProgram.isReady()) {
-        p.rt.texture.generateMipmaps = p.face === 5;
         renderer.render(p.scene, cam);
         p.face++;
       }
@@ -242,7 +241,7 @@ export class Backdrop {
   }
 
   private begin(kind: BackdropKind): Painting {
-    const rt = new THREE.WebGLCubeRenderTarget(SIZE, { minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false });
+    const rt = new THREE.WebGLCubeRenderTarget(SIZE, { depthBuffer: false });
     const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({
       vertexShader: BOX_VERT,
       fragmentShader: `${COMMON}${PAINT[kind]}\nvoid main(){ gl_FragColor = vec4(sqrt(clamp(paint(normalize(vDir)), 0.0, 1.0)), 1.0); }`,
